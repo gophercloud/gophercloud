@@ -12,8 +12,10 @@ type BootInfoType struct {
 }
 
 type CPUType struct {
-	Architecture  string      `json:"architecture"`
-	Count         int         `json:"count"`
+	Architecture string `json:"architecture"`
+	Count        int    `json:"count"`
+	// SocketCount is the number of physical CPU sockets.
+	SocketCount   int         `json:"socket_count"`
 	Flags         []string    `json:"flags"`
 	Frequency     string      `json:"-"`
 	ModelName     string      `json:"model_name"`
@@ -91,6 +93,7 @@ func (t *CPUType) UnmarshalJSON(data []byte) error {
 	var cpuTypeCompat struct {
 		Architecture string          `json:"architecture"`
 		Count        int             `json:"count"`
+		SocketCount  int             `json:"socket_count"`
 		Flags        []string        `json:"flags"`
 		Frequency    json.RawMessage `json:"frequency"`
 		ModelName    string          `json:"model_name"`
@@ -109,6 +112,7 @@ func (t *CPUType) UnmarshalJSON(data []byte) error {
 
 	t.Architecture = cpuTypeCompat.Architecture
 	t.Count = cpuTypeCompat.Count
+	t.SocketCount = cpuTypeCompat.SocketCount
 	t.Flags = cpuTypeCompat.Flags
 	t.ModelName = cpuTypeCompat.ModelName
 	return nil
