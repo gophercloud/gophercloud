@@ -133,6 +133,10 @@ func Parse(opts ...ParseOption) (Cloud, gophercloud.EndpointOpts, *tls.Config, e
 		}
 	}
 
+	if options.envFallback {
+		fillAuthFromEnv(&cloud)
+	}
+
 	if cloud.Auth != nil {
 		normalizeDomain(&cloud)
 	}
@@ -294,6 +298,53 @@ func mergeClouds(override, cloud Cloud) (Cloud, error) {
 		return Cloud{}, err
 	}
 	return mergedCloud, nil
+}
+
+// authEnvVars lists, for each auth setting, the environment variables that
+// may supply it. The first one that is set wins.
+var authEnvVars = []struct {
+	key  string
+	vars []string
+}{
+	{"auth_url", []string{"OS_AUTH_URL"}},
+	{"username", []string{"OS_USERNAME"}},
+	{"user_id", []string{"OS_USER_ID", "OS_USERID"}},
+	{"password", []string{"OS_PASSWORD"}},
+	{"passcode", []string{"OS_PASSCODE"}},
+	{"token", []string{"OS_TOKEN", "OS_AUTH_TOKEN"}},
+	{"user_domain_id", []string{"OS_USER_DOMAIN_ID"}},
+	{"user_domain_name", []string{"OS_USER_DOMAIN_NAME"}},
+	{"domain_id", []string{"OS_DOMAIN_ID"}},
+	{"domain_name", []string{"OS_DOMAIN_NAME"}},
+	{"default_domain_id", []string{"OS_DEFAULT_DOMAIN_ID"}},
+	{"default_domain_name", []string{"OS_DEFAULT_DOMAIN_NAME"}},
+	{"default_domain", []string{"OS_DEFAULT_DOMAIN"}},
+	{"project_id", []string{"OS_PROJECT_ID", "OS_TENANT_ID"}},
+	{"project_name", []string{"OS_PROJECT_NAME", "OS_TENANT_NAME"}},
+	{"project_domain_id", []string{"OS_PROJECT_DOMAIN_ID"}},
+	{"project_domain_name", []string{"OS_PROJECT_DOMAIN_NAME"}},
+	{"system_scope", []string{"OS_SYSTEM_SCOPE"}},
+	{"trust_id", []string{"OS_TRUST_ID"}},
+	{"application_credential_id", []string{"OS_APPLICATION_CREDENTIAL_ID"}},
+	{"application_credential_name", []string{"OS_APPLICATION_CREDENTIAL_NAME"}},
+	{"application_credential_secret", []string{"OS_APPLICATION_CREDENTIAL_SECRET"}},
+}
+
+func fillAuthFromEnv(cloud *Cloud) {
+	for _, setting := range authEnvVars {
+		if value := cloud.Auth[setting.key]; value != nil && value != "" {
+			continue
+		}
+		for _, name := range setting.vars {
+			if value := os.Getenv(name); value != "" {
+				if cloud.Auth == nil {
+					cloud.Auth = make(map[string]any)
+				}
+				cloud.Auth[setting.key] = value
+				break
+			}
+		}
+	}
 }
 
 func normalizeDomain(cloud *Cloud) {
