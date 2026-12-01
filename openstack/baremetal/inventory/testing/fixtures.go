@@ -15,6 +15,7 @@ const InventorySample = `{
     "cpu": {
 	"architecture": "x86_64",
 	"count": 2,
+	"socket_count": 1,
 	"flags": [
 	    "fpu",
 	    "mmx",
@@ -294,6 +295,7 @@ var Inventory = inventory.InventoryType{
 	},
 	CPU: inventory.CPUType{
 		Count:         2,
+		SocketCount:   1,
 		Flags:         []string{"fpu", "mmx", "fxsr", "sse", "sse2"},
 		Frequency:     "2100.084",
 		Architecture:  "x86_64",

@@ -20,6 +20,53 @@ func TestInventory(t *testing.T) {
 	th.CheckDeepEquals(t, Inventory, output)
 }
 
+func TestSocketCount(t *testing.T) {
+	cases := []struct {
+		Name     string
+		Value    string
+		Expected int
+	}{
+		{
+			Name:     "multiple sockets",
+			Value:    `"socket_count": 2,`,
+			Expected: 2,
+		},
+		{
+			Name:     "zero sockets",
+			Value:    `"socket_count": 0,`,
+			Expected: 0,
+		},
+		{
+			Name:     "missing socket count",
+			Value:    "",
+			Expected: 0,
+		},
+		{
+			Name:     "null socket count",
+			Value:    `"socket_count": null,`,
+			Expected: 0,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			var output inventory.InventoryType
+			sample := strings.Replace(InventorySample,
+				`"socket_count": 1,`, tc.Value, 1)
+			if sample == InventorySample {
+				t.Fatal("TestSocketCount needs updating")
+			}
+
+			err := json.Unmarshal([]byte(sample), &output)
+			th.AssertNoErr(t, err)
+
+			expected := Inventory
+			expected.CPU.SocketCount = tc.Expected
+			th.CheckDeepEquals(t, expected, output)
+		})
+	}
+}
+
 func TestFrequency(t *testing.T) {
 	cases := []struct {
 		Value    string
