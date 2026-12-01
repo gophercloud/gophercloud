@@ -366,9 +366,21 @@ func TestV3OIDCClientCredentialsRejectsPlaintextEndpoints(t *testing.T) {
 	// for a host that is not loopback.
 	transport := remote.Client().Transport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, remote.Listener.Addr().String())
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if strings.HasSuffix(addr, "example.com:443") {
+			addr = remote.Listener.Addr().String()
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
+	// A loopback discovery endpoint that redirects off this machine.
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		location := "https://example.com/discovery"
+		if r.URL.Path == "/plaintext" {
+			location = "http://idp.example.com/discovery"
+		}
+		http.Redirect(w, r, location, http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
 	provider := &gophercloud.ProviderClient{HTTPClient: http.Client{Transport: transport}}
 
 	tests := []struct {
@@ -380,6 +392,7 @@ func TestV3OIDCClientCredentialsRejectsPlaintextEndpoints(t *testing.T) {
 		{name: "access token endpoint", opts: auth.V3OIDCClientCredentialsOpts{AccessTokenEndpoint: "http://idp.example.com/token"}, rejected: true},
 		{name: "access token endpoint", opts: auth.V3OIDCClientCredentialsOpts{AccessTokenEndpoint: "ftp://idp.example.com/token"}, rejected: true},
 		{name: "discovery document token_endpoint", opts: auth.V3OIDCClientCredentialsOpts{DiscoveryEndpoint: "https://example.com/discovery"}, rejected: true},
+		{name: "discovery document token_endpoint", opts: auth.V3OIDCClientCredentialsOpts{DiscoveryEndpoint: redirector.URL + "/remote"}, rejected: true},
 		// Nothing listens on these loopback ports; the requests are allowed
 		// and fail to connect.
 		{name: "access token endpoint", opts: auth.V3OIDCClientCredentialsOpts{AccessTokenEndpoint: "http://localhost:1/token"}},
@@ -399,6 +412,18 @@ func TestV3OIDCClientCredentialsRejectsPlaintextEndpoints(t *testing.T) {
 			th.AssertEquals(t, tt.rejected, strings.Contains(err.Error(), tt.name) && strings.Contains(err.Error(), "does not use https"))
 		})
 	}
+
+	opts := auth.V3OIDCClientCredentialsOpts{
+		AuthURL:              "https://identity.example.com/v3",
+		IdentityProviderName: "my-idp",
+		Protocol:             "openid",
+		ClientID:             "client",
+		ClientSecret:         "secret",
+		DiscoveryEndpoint:    redirector.URL + "/plaintext",
+	}
+	_, err := opts.Authenticate(context.Background(), provider)
+	th.AssertErr(t, err)
+	th.AssertEquals(t, true, strings.Contains(err.Error(), `request cannot redirect to plaintext "http://idp.example.com/discovery"`))
 	th.AssertEquals(t, int32(0), plaintextRequests.Load())
 }
 

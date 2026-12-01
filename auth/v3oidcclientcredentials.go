@@ -123,7 +123,7 @@ func resolveAccessTokenEndpoint(ctx context.Context, client *gophercloud.Service
 	if err != nil {
 		return "", fmt.Errorf("failed to create discovery request: %w", err)
 	}
-	status, body, err := doOIDCRequest(client.HTTPClient, req, "discovery document")
+	final, status, body, err := doOIDCRequest(client.HTTPClient, req, "discovery document")
 	if err != nil {
 		return "", fmt.Errorf("failed to fetch discovery document from %s: %w", opts.DiscoveryEndpoint, err)
 	}
@@ -145,9 +145,9 @@ func resolveAccessTokenEndpoint(ctx context.Context, client *gophercloud.Service
 		return "", fmt.Errorf("discovery document does not contain a valid token_endpoint")
 	}
 	// A remote identity provider must not point the client secret at a
-	// plaintext port on this machine.
-	discoveryURL, _ := url.Parse(opts.DiscoveryEndpoint)
-	if err := checkOIDCEndpoint("discovery document token_endpoint", discovery.TokenEndpoint, isLoopbackHost(discoveryURL.Hostname())); err != nil {
+	// plaintext port on this machine. The document's origin is the URL that
+	// served it, after any redirects.
+	if err := checkOIDCEndpoint("discovery document token_endpoint", discovery.TokenEndpoint, isLoopbackHost(final.Hostname())); err != nil {
 		return "", err
 	}
 	return discovery.TokenEndpoint, nil
@@ -199,7 +199,7 @@ func fetchAccessToken(ctx context.Context, client *gophercloud.ServiceClient, op
 		req.SetBasicAuth(opts.ClientID, opts.ClientSecret)
 	}
 
-	status, body, err := doOIDCRequest(client.HTTPClient, req, "IdP response")
+	_, status, body, err := doOIDCRequest(client.HTTPClient, req, "IdP response")
 	if err != nil {
 		return "", err
 	}
@@ -237,8 +237,9 @@ const oidcMaxResponseSize = 1 << 20 // 1 MiB
 // doOIDCRequest sends a request to the identity provider and returns the
 // response status and body. A token request must stay on its original
 // origin. Discovery may redirect across hosts, but neither request may be
-// redirected from HTTPS to plaintext.
-func doOIDCRequest(client http.Client, req *http.Request, what string) (int, []byte, error) {
+// redirected from HTTPS to plaintext, or to plaintext off this machine. The
+// returned URL is the one that answered, after any redirects.
+func doOIDCRequest(client http.Client, req *http.Request, what string) (*url.URL, int, []byte, error) {
 	req.Header.Set("Accept", "application/json")
 
 	checkRedirect := client.CheckRedirect
@@ -253,6 +254,9 @@ func doOIDCRequest(client http.Client, req *http.Request, what string) (int, []b
 		if via[len(via)-1].URL.Scheme == "https" && next.URL.Scheme != "https" {
 			return fmt.Errorf("request cannot redirect from HTTPS to plaintext")
 		}
+		if next.URL.Scheme != "https" && (next.URL.Scheme != "http" || !isLoopbackHost(next.URL.Hostname())) {
+			return fmt.Errorf("request cannot redirect to plaintext %q", next.URL.Redacted())
+		}
 		if req.Method == http.MethodPost && oidcOrigin(req.URL) != oidcOrigin(next.URL) {
 			return fmt.Errorf("token request cannot redirect to another origin")
 		}
@@ -261,18 +265,18 @@ func doOIDCRequest(client http.Client, req *http.Request, what string) (int, []b
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return nil, 0, nil, err
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, oidcMaxResponseSize+1))
 	if err != nil {
-		return 0, nil, fmt.Errorf("failed to read %s: %w", what, err)
+		return nil, 0, nil, fmt.Errorf("failed to read %s: %w", what, err)
 	}
 	if len(body) > oidcMaxResponseSize {
-		return 0, nil, fmt.Errorf("%s exceeds %d bytes", what, oidcMaxResponseSize)
+		return nil, 0, nil, fmt.Errorf("%s exceeds %d bytes", what, oidcMaxResponseSize)
 	}
-	return resp.StatusCode, body, nil
+	return resp.Request.URL, resp.StatusCode, body, nil
 }
 
 func oidcOrigin(u *url.URL) string {
