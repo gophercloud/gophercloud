@@ -1069,6 +1069,44 @@ func TestParseDomainFallbackAuthBody(t *testing.T) {
 	}
 }
 
+func TestCloudNormalizeDomains(t *testing.T) {
+	cloud := clouds.Cloud{Auth: map[string]any{
+		"auth_url":     "https://identity.example.com",
+		"username":     "user",
+		"password":     "secret",
+		"domain_name":  "corp",
+		"project_name": "project",
+	}}
+
+	// Without the fallbacks, the domain and the project are two scopes.
+	opts, err := cloud.ToAuthOptions()
+	th.AssertNoErr(t, err)
+	_, err = opts.(auth.AuthOptionsV3).Auth.ToAuthScope()
+	th.AssertErr(t, err)
+
+	cloud.NormalizeDomains()
+	opts, err = cloud.ToAuthOptions()
+	th.AssertNoErr(t, err)
+	th.AssertDeepEquals(t, auth.V3PasswordOpts{
+		Username:       "user",
+		Password:       "secret",
+		UserDomainName: "corp",
+		AllowReauth:    true,
+		Scope:          &auth.Scope{ProjectName: "project", ProjectDomainName: "corp"},
+	}, opts.(auth.AuthOptionsV3).Auth)
+
+	// default_domain applies last, and only to a project-scoped cloud's
+	// project domain.
+	cloud = clouds.Cloud{Auth: map[string]any{"username": "user", "default_domain": "default"}}
+	cloud.NormalizeDomains()
+	th.AssertDeepEquals(t, map[string]any{"username": "user", "default_domain": "default", "user_domain_id": "default"}, cloud.Auth)
+
+	// A cloud without auth settings is left alone.
+	cloud = clouds.Cloud{}
+	cloud.NormalizeDomains()
+	th.AssertEquals(t, 0, len(cloud.Auth))
+}
+
 func TestParseDomainFallbacks(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
