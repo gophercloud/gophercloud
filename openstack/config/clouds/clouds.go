@@ -321,6 +321,41 @@ func normalizeDomain(cloud *Cloud) {
 			delete(cloud.Auth, mapping.source)
 		}
 	}
+
+	// default_domain_id and default_domain_name are the last fallback for the
+	// user and project domain, as in keystoneauth. The ID wins when both are
+	// set.
+	//
+	// default_domain is an unofficial alias of default_domain_id. It comes
+	// from python-openstackclient and gophercloud/utils; keystoneauth and
+	// openstacksdk do not read it, so new configurations should not rely on
+	// it.
+	defaultDomainID, _ := cloud.Auth["default_domain_id"].(string)
+	if defaultDomainID == "" {
+		defaultDomainID, _ = cloud.Auth["default_domain"].(string)
+	}
+	defaultDomainName, _ := cloud.Auth["default_domain_name"].(string)
+	if defaultDomainID == "" && defaultDomainName == "" {
+		return
+	}
+	fill := func(idKey, nameKey string) {
+		for _, key := range []string{idKey, nameKey} {
+			if value := cloud.Auth[key]; value != nil && value != "" {
+				return
+			}
+		}
+		if defaultDomainID != "" {
+			cloud.Auth[idKey] = defaultDomainID
+		} else {
+			cloud.Auth[nameKey] = defaultDomainName
+		}
+	}
+	if userID == "" {
+		fill("user_domain_id", "user_domain_name")
+	}
+	if projectScoped {
+		fill("project_domain_id", "project_domain_name")
+	}
 }
 
 // merges two interfaces. In cases where a value is defined for both 'overridingInterface' and

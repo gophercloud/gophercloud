@@ -1099,6 +1099,64 @@ func TestParseDomainFallbacks(t *testing.T) {
 			want:   map[string]string{"user_domain_id": "fallback", "project_domain_id": "fallback", "project_id": "project-123"},
 			absent: []string{"domain_id"},
 		},
+		{
+			name: "default domain fills unset user and project domains",
+			auth: "default_domain: default\n      project_name: project",
+			want: map[string]string{"user_domain_id": "default", "project_domain_id": "default"},
+		},
+		{
+			name:   "default domain does not replace a set domain",
+			auth:   "default_domain: default\n      project_name: project\n      user_domain_name: users\n      project_domain_id: projects",
+			want:   map[string]string{"user_domain_name": "users", "project_domain_id": "projects"},
+			absent: []string{"user_domain_id", "project_domain_name"},
+		},
+		{
+			name:   "domain comes before default domain",
+			auth:   "default_domain: default\n      domain_name: fallback\n      project_name: project",
+			want:   map[string]string{"user_domain_name": "fallback", "project_domain_name": "fallback"},
+			absent: []string{"user_domain_id", "project_domain_id"},
+		},
+		{
+			name:   "default domain does not select project scope",
+			auth:   "default_domain: default",
+			want:   map[string]string{"user_domain_id": "default"},
+			absent: []string{"project_domain_id"},
+		},
+		{
+			name:   "default domain ID fills unset user and project domains",
+			auth:   "default_domain_id: default\n      project_name: project",
+			want:   map[string]string{"user_domain_id": "default", "project_domain_id": "default"},
+			absent: []string{"user_domain_name", "project_domain_name"},
+		},
+		{
+			name:   "default domain name fills unset user and project domains",
+			auth:   "default_domain_name: Default\n      project_name: project",
+			want:   map[string]string{"user_domain_name": "Default", "project_domain_name": "Default"},
+			absent: []string{"user_domain_id", "project_domain_id"},
+		},
+		{
+			name:   "default domain ID comes before default domain name",
+			auth:   "default_domain_id: default\n      default_domain_name: Default\n      project_name: project",
+			want:   map[string]string{"user_domain_id": "default", "project_domain_id": "default"},
+			absent: []string{"user_domain_name", "project_domain_name"},
+		},
+		{
+			name: "default domain ID comes before the unofficial default_domain",
+			auth: "default_domain_id: official\n      default_domain: unofficial\n      project_name: project",
+			want: map[string]string{"user_domain_id": "official", "project_domain_id": "official"},
+		},
+		{
+			name:   "default domain name does not replace a set domain",
+			auth:   "default_domain_name: Default\n      project_name: project\n      user_domain_id: users\n      project_domain_name: projects",
+			want:   map[string]string{"user_domain_id": "users", "project_domain_name": "projects"},
+			absent: []string{"user_domain_name", "project_domain_id"},
+		},
+		{
+			name:   "default domain does not apply to a user ID",
+			auth:   "default_domain: default\n      user_id: user-123\n      project_id: project-123",
+			want:   map[string]string{"project_domain_id": "default"},
+			absent: []string{"user_domain_id"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cloud, _, _, err := clouds.Parse(
