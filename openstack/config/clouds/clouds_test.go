@@ -1150,3 +1150,67 @@ func TestParseDomainFallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestParseEnvFallback(t *testing.T) {
+	const cloudsYAML = "clouds:\n  test:\n    auth:\n      auth_url: https://example.com/v3\n      username: alice\n      project_name: ''\n"
+
+	t.Setenv("OS_USERNAME", "env-user")
+	t.Setenv("OS_PASSWORD", "env-password")
+	t.Setenv("OS_PROJECT_NAME", "env-project")
+	t.Setenv("OS_TENANT_ID", "env-tenant")
+	t.Setenv("OS_DOMAIN_NAME", "env-domain")
+
+	t.Run("off by default", func(t *testing.T) {
+		cloud, _, _, err := clouds.Parse(
+			clouds.WithCloudsYAML(strings.NewReader(cloudsYAML)),
+			clouds.WithCloudName("test"),
+		)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		for _, key := range []string{"password", "project_id", "user_domain_name"} {
+			if _, ok := cloud.Auth[key]; ok {
+				t.Errorf("auth[%q] should be absent, got %v", key, cloud.Auth[key])
+			}
+		}
+	})
+
+	t.Run("fills unset settings only", func(t *testing.T) {
+		cloud, _, _, err := clouds.Parse(
+			clouds.WithCloudsYAML(strings.NewReader(cloudsYAML)),
+			clouds.WithCloudName("test"),
+			clouds.WithEnvFallback(),
+		)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		for key, want := range map[string]string{
+			"username":     "alice",
+			"password":     "env-password",
+			"project_name": "env-project",
+			"project_id":   "env-tenant",
+			// domain_name from the environment goes through the same
+			// fallbacks as one from clouds.yaml
+			"user_domain_name":    "env-domain",
+			"project_domain_name": "env-domain",
+		} {
+			if got := authField(cloud, key); got != want {
+				t.Errorf("auth[%q] = %q, want %q", key, got, want)
+			}
+		}
+	})
+
+	t.Run("cloud without an auth section", func(t *testing.T) {
+		cloud, _, _, err := clouds.Parse(
+			clouds.WithCloudsYAML(strings.NewReader("clouds:\n  test:\n    region_name: RegionOne\n")),
+			clouds.WithCloudName("test"),
+			clouds.WithEnvFallback(),
+		)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		if got := authField(cloud, "password"); got != "env-password" {
+			t.Errorf("auth[\"password\"] = %q, want %q", got, "env-password")
+		}
+	})
+}
