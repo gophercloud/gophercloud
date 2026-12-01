@@ -79,7 +79,16 @@ func Authenticate(ctx context.Context, client *gophercloud.ProviderClient, optio
 	if err := client.SetTokenAndAuthResult(result); err != nil {
 		return err
 	}
-	client.EndpointLocator = result.EndpointLocator(client)
+	// The locator reads the provider's current auth result, so a
+	// reauthentication refreshes the catalog without replacing a locator
+	// the caller may have installed in the meantime.
+	client.EndpointLocator = func(ctx context.Context, opts gophercloud.EndpointOpts) (string, error) {
+		current, ok := client.GetAuthResult().(*auth.AuthResult)
+		if !ok || current == nil {
+			current = result
+		}
+		return current.Endpoint(ctx, client, opts)
+	}
 
 	if result.CanReauth {
 		throwaway := *client
@@ -93,11 +102,7 @@ func Authenticate(ctx context.Context, client *gophercloud.ProviderClient, optio
 			if err != nil {
 				return err
 			}
-			if err := client.SetTokenAndAuthResult(result); err != nil {
-				return err
-			}
-			client.EndpointLocator = result.EndpointLocator(client)
-			return nil
+			return client.SetTokenAndAuthResult(result)
 		}
 	}
 	return nil

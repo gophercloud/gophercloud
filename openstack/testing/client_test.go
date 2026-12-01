@@ -445,3 +445,51 @@ func TestServiceClientResourceBase(t *testing.T) {
 		}
 	}
 }
+
+func TestReauthKeepsEndpointLocator(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	requestCount := 0
+	fakeServer.Mux.HandleFunc("/v3/auth/tokens", func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		w.Header().Add("X-Subject-Token", fmt.Sprintf("token-%d", requestCount))
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"token":{"expires_at":"2030-12-01T12:00:00Z","catalog":[{"type":"object-store","name":"swift","endpoints":[{"interface":"public","region":"RegionOne","url":"http://swift-%d.example.com/"}]}]}}`, requestCount)
+	})
+
+	options := auth.AuthOptionsV3{
+		AuthURL: fakeServer.Endpoint() + "v3/",
+		Auth: auth.V3PasswordOpts{
+			Username:       "me",
+			Password:       "secret",
+			UserDomainName: "default",
+			Scope:          &auth.Scope{ProjectName: "project", ProjectDomainName: "default"},
+			AllowReauth:    true,
+		},
+	}
+	endpointOpts := gophercloud.EndpointOpts{Type: "object-store", Region: "RegionOne"}
+
+	// The default locator follows the catalog of the latest token.
+	client, err := openstack.AuthenticatedClient(context.TODO(), options)
+	th.AssertNoErr(t, err)
+	endpoint, err := client.EndpointLocator(context.TODO(), endpointOpts)
+	th.AssertNoErr(t, err)
+	th.CheckEquals(t, "http://swift-1.example.com/", endpoint)
+
+	th.AssertNoErr(t, client.ReauthFunc(context.TODO()))
+	th.CheckEquals(t, "token-2", client.Token())
+	endpoint, err = client.EndpointLocator(context.TODO(), endpointOpts)
+	th.AssertNoErr(t, err)
+	th.CheckEquals(t, "http://swift-2.example.com/", endpoint)
+
+	// A locator installed by the caller is still in place after a reauth.
+	client.EndpointLocator = func(context.Context, gophercloud.EndpointOpts) (string, error) {
+		return "http://custom.example.com/", nil
+	}
+	th.AssertNoErr(t, client.ReauthFunc(context.TODO()))
+	th.CheckEquals(t, "token-3", client.Token())
+	endpoint, err = client.EndpointLocator(context.TODO(), endpointOpts)
+	th.AssertNoErr(t, err)
+	th.CheckEquals(t, "http://custom.example.com/", endpoint)
+}
