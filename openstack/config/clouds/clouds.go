@@ -321,6 +321,27 @@ func normalizeDomain(cloud *Cloud) {
 			delete(cloud.Auth, mapping.source)
 		}
 	}
+
+	// default_domain is the last fallback for the user and project domain,
+	// as in python-openstackclient and gophercloud/utils.
+	defaultDomain, _ := cloud.Auth["default_domain"].(string)
+	if defaultDomain == "" {
+		return
+	}
+	unset := func(keys ...string) bool {
+		for _, key := range keys {
+			if value := cloud.Auth[key]; value != nil && value != "" {
+				return false
+			}
+		}
+		return true
+	}
+	if userID == "" && unset("user_domain_id", "user_domain_name") {
+		cloud.Auth["user_domain_id"] = defaultDomain
+	}
+	if projectScoped && unset("project_domain_id", "project_domain_name") {
+		cloud.Auth["project_domain_id"] = defaultDomain
+	}
 }
 
 // merges two interfaces. In cases where a value is defined for both 'overridingInterface' and
