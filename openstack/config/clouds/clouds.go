@@ -347,6 +347,18 @@ func fillAuthFromEnv(cloud *Cloud) {
 	}
 }
 
+// NormalizeDomains applies the domain fallbacks that Parse applies to a
+// clouds.yaml entry. Call it on a Cloud that was built some other way, before
+// ToAuthOptions.
+//
+// domain_id and domain_name fill an unset user domain. When the cloud has a
+// project they also fill an unset project domain and are then removed, since
+// a token cannot have both a project and a domain scope. default_domain_id
+// and default_domain_name fill what is still unset.
+func (c *Cloud) NormalizeDomains() {
+	normalizeDomain(c)
+}
+
 func normalizeDomain(cloud *Cloud) {
 	projectID, _ := cloud.Auth["project_id"].(string)
 	projectName, _ := cloud.Auth["project_name"].(string)
