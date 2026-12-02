@@ -41,6 +41,21 @@ const GetOutput = `
 }
 `
 
+// GetOutputAfter289 is a sample response to a Get call with the 2.89 microversion.
+const GetOutputAfter289 = `
+{
+  "volumeAttachment": {
+    "attachment_id": "979ce4f8-033a-409d-85e6-6b5c0f6a6302",
+    "bdm_uuid": "c088db45-92b8-49e8-81e2-a1b77a144b3b",
+    "delete_on_termination": false,
+    "device": "/dev/vdc",
+    "serverId": "4d8c3732-a248-40ed-bebc-539a6ffd25c0",
+    "tag": null,
+    "volumeId": "a26887c6-c47b-4654-abb5-dfadf7d3f804"
+  }
+}
+`
+
 // CreateOutput is a sample response to a Create call.
 const CreateOutput = `
 {
@@ -75,6 +90,18 @@ func HandleGetSuccessfully(t *testing.T, fakeServer th.FakeServer) {
 
 		w.Header().Add("Content-Type", "application/json")
 		fmt.Fprint(w, GetOutput)
+	})
+}
+
+// HandleGetAfter289Successfully configures the test server to respond to a Get
+// request for an existing attachment with the 2.89 microversion.
+func HandleGetAfter289Successfully(t *testing.T, fakeServer th.FakeServer) {
+	fakeServer.Mux.HandleFunc("/servers/4d8c3732-a248-40ed-bebc-539a6ffd25c0/os-volume_attachments/a26887c6-c47b-4654-abb5-dfadf7d3f804", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, "GET")
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+
+		w.Header().Add("Content-Type", "application/json")
+		fmt.Fprint(w, GetOutputAfter289)
 	})
 }
 
