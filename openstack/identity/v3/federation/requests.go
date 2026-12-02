@@ -409,8 +409,8 @@ type CreateServiceProviderOpts struct {
 	Enabled *bool `json:"enabled,omitempty"`
 
 	// RelayStatePrefix is the relay state prefix used in ECP-wrapped SAML
-	// messages.
-	RelayStatePrefix string `json:"relay_state_prefix,omitempty"`
+	// messages. If nil, Keystone uses its configured default.
+	RelayStatePrefix *string `json:"relay_state_prefix,omitempty"`
 
 	// SPURL is the URL at the remote peer where the assertion is sent.
 	SPURL string `json:"sp_url" required:"true"`

@@ -145,11 +145,12 @@ Example to Add a Protocol to an Identity Provider
 
 Example to Create a Service Provider
 
+	relayStatePrefix := "ss:mem:"
 	createOpts := federation.CreateServiceProviderOpts{
 		AuthURL:          "https://example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
 		Description:      "Remote Service Provider",
 		Enabled:          gophercloud.Enabled,
-		RelayStatePrefix: "ss:mem:",
+		RelayStatePrefix: &relayStatePrefix,
 		SPURL:            "https://example.com/Shibboleth.sso/SAML2/ECP",
 	}
 	serviceProvider, err := federation.CreateServiceProvider(
