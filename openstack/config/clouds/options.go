@@ -19,6 +19,8 @@ type cloudOpts struct {
 	clientCertPath string
 	clientKeyPath  string
 	insecure       *bool
+
+	envFallback bool
 }
 
 // ParseOption one of parse configuration returned by With* modifier
@@ -127,5 +129,15 @@ func WithClientKeyPath(clientKeyPath string) ParseOption {
 func WithInsecure(insecure bool) ParseOption {
 	return func(co *cloudOpts) {
 		co.insecure = &insecure
+	}
+}
+
+// WithEnvFallback fills auth settings that the cloud leaves unset from the
+// matching `OS_*` environment variables (for example a password taken from
+// `OS_PASSWORD`), as gophercloud/utils did. Values set in clouds.yaml or
+// secure.yaml are never replaced.
+func WithEnvFallback() ParseOption {
+	return func(co *cloudOpts) {
+		co.envFallback = true
 	}
 }

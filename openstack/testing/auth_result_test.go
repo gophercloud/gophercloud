@@ -72,6 +72,22 @@ func TestWithReauthWiresReauthFuncWhenCanReauthTrue(t *testing.T) {
 	th.CheckEquals(t, 1, fake.calledCount)
 }
 
+func TestWithReauthKeepsEndpointLocator(t *testing.T) {
+	fake := &fakeAuthOptionsBuilder{authResult: auth.AuthResult{TokenID: "fresh-token"}}
+	client, err := openstack.NewClientFromAuthResult(sampleAuthResult(), openstack.WithReauth(fake, auth.AuthResult{CanReauth: true}))
+	th.AssertNoErr(t, err)
+
+	client.EndpointLocator = func(context.Context, gophercloud.EndpointOpts) (string, error) {
+		return "http://custom.example.com/", nil
+	}
+	th.AssertNoErr(t, client.ReauthFunc(context.TODO()))
+	th.CheckEquals(t, "fresh-token", client.TokenID)
+
+	endpoint, err := client.EndpointLocator(context.TODO(), gophercloud.EndpointOpts{})
+	th.AssertNoErr(t, err)
+	th.CheckEquals(t, "http://custom.example.com/", endpoint)
+}
+
 func TestWithReauthReauthenticatesWithoutWaitingOnItsOwnLock(t *testing.T) {
 	fakeServer := th.SetupHTTP()
 	defer fakeServer.Teardown()

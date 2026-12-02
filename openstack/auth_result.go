@@ -43,11 +43,7 @@ func WithReauth(options auth.Authenticator, authResult auth.AuthResult) Provider
 			if err != nil {
 				return err
 			}
-			if err := client.SetTokenAndAuthResult(result); err != nil {
-				return err
-			}
-			client.EndpointLocator = result.EndpointLocator(client)
-			return nil
+			return client.SetTokenAndAuthResult(result)
 		}
 	}
 }
