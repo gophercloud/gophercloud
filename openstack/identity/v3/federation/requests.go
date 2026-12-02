@@ -319,11 +319,12 @@ type UpdateProtocolOptsBuilder interface {
 // UpdateProtocolOpts provides options for updating a protocol.
 type UpdateProtocolOpts struct {
 	// MappingID is the ID of the mapping used to process federated
-	// authentication requests.
-	MappingID string `json:"mapping_id,omitempty"`
+	// authentication requests. The Identity service requires it on every
+	// update, so pass the current mapping ID to keep it unchanged.
+	MappingID string `json:"mapping_id" required:"true"`
 
 	// RemoteIDAttribute is the name of the attribute used to obtain the remote
-	// identity provider ID.
+	// identity provider ID. If nil, the attribute is left unchanged.
 	RemoteIDAttribute *string `json:"remote_id_attribute,omitempty"`
 }
 
