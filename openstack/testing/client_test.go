@@ -470,7 +470,7 @@ func TestReauthKeepsEndpointLocator(t *testing.T) {
 	}
 	endpointOpts := gophercloud.EndpointOpts{Type: "object-store", Region: "RegionOne"}
 
-	// The default locator follows the catalog of the latest token.
+	// The default locator is set once, from the first token's catalog.
 	client, err := openstack.AuthenticatedClient(context.TODO(), options)
 	th.AssertNoErr(t, err)
 	endpoint, err := client.EndpointLocator(context.TODO(), endpointOpts)
@@ -481,7 +481,7 @@ func TestReauthKeepsEndpointLocator(t *testing.T) {
 	th.CheckEquals(t, "token-2", client.Token())
 	endpoint, err = client.EndpointLocator(context.TODO(), endpointOpts)
 	th.AssertNoErr(t, err)
-	th.CheckEquals(t, "http://swift-2.example.com/", endpoint)
+	th.CheckEquals(t, "http://swift-1.example.com/", endpoint)
 
 	// A locator installed by the caller is still in place after a reauth.
 	client.EndpointLocator = func(context.Context, gophercloud.EndpointOpts) (string, error) {

@@ -79,16 +79,9 @@ func Authenticate(ctx context.Context, client *gophercloud.ProviderClient, optio
 	if err := client.SetTokenAndAuthResult(result); err != nil {
 		return err
 	}
-	// The locator reads the provider's current auth result, so a
-	// reauthentication refreshes the catalog without replacing a locator
-	// the caller may have installed in the meantime.
-	client.EndpointLocator = func(ctx context.Context, opts gophercloud.EndpointOpts) (string, error) {
-		current, ok := client.GetAuthResult().(*auth.AuthResult)
-		if !ok || current == nil {
-			current = result
-		}
-		return current.Endpoint(ctx, client, opts)
-	}
+	// The locator is set once. A reauthentication replaces only the token,
+	// so a locator the caller installs later stays in place.
+	client.EndpointLocator = result.EndpointLocator(client)
 
 	if result.CanReauth {
 		throwaway := *client
