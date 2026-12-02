@@ -10,6 +10,7 @@ import (
 	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/clients"
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/tools"
+	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/domains"
 	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/federation"
 	th "github.com/gophercloud/gophercloud/v2/testhelper"
 )
@@ -129,16 +130,29 @@ func TestIdentityProvidersCRUD(t *testing.T) {
 	client, err := clients.NewIdentityV3Client()
 	th.AssertNoErr(t, err)
 
+	// Use an explicit, disabled domain so it can be cleaned up afterwards;
+	// Keystone does not delete the domain it auto-creates for an identity
+	// provider.
+	domain, err := CreateDomain(t, client, &domains.CreateOpts{Enabled: gophercloud.Disabled})
+	th.AssertNoErr(t, err)
+	defer DeleteDomain(t, client, domain.ID)
+
+	authorizationTTL := 30
 	createOpts := federation.CreateIdentityProviderOpts{
-		Description: "Gophercloud acceptance test identity provider",
-		Enabled:     gophercloud.Enabled,
-		RemoteIDs:   []string{tools.RandomString("remote-", 8)},
+		AuthorizationTTL: &authorizationTTL,
+		Description:      "Gophercloud acceptance test identity provider",
+		DomainID:         domain.ID,
+		Enabled:          gophercloud.Enabled,
+		RemoteIDs:        []string{tools.RandomString("remote-", 8)},
 	}
 	created, err := federation.CreateIdentityProvider(context.TODO(), client, identityProviderID, createOpts).Extract()
 	th.AssertNoErr(t, err)
 	defer federation.DeleteIdentityProvider(context.TODO(), client, identityProviderID)
 
 	th.CheckEquals(t, identityProviderID, created.ID)
+	th.AssertTrue(t, created.AuthorizationTTL != nil)
+	th.CheckEquals(t, authorizationTTL, *created.AuthorizationTTL)
+	th.CheckEquals(t, domain.ID, created.DomainID)
 	th.AssertTrue(t, created.Description != nil)
 	th.CheckEquals(t, createOpts.Description, *created.Description)
 	th.CheckEquals(t, true, created.Enabled)
@@ -160,19 +174,38 @@ func TestIdentityProvidersCRUD(t *testing.T) {
 	th.CheckEquals(t, identityProviderID, identityProviders[0].ID)
 	tools.PrintResource(t, identityProviders)
 
+	updatedAuthorizationTTL := 15
 	description := "Updated Gophercloud acceptance test identity provider"
 	remoteIDs := []string{tools.RandomString("updated-remote-", 8)}
 	updateOpts := federation.UpdateIdentityProviderOpts{
-		Description: &description,
-		Enabled:     gophercloud.Disabled,
-		RemoteIDs:   &remoteIDs,
+		AuthorizationTTL: &updatedAuthorizationTTL,
+		Description:      &description,
+		Enabled:          gophercloud.Disabled,
+		RemoteIDs:        &remoteIDs,
 	}
 	updated, err := federation.UpdateIdentityProvider(context.TODO(), client, identityProviderID, updateOpts).Extract()
 	th.AssertNoErr(t, err)
+	th.AssertTrue(t, updated.AuthorizationTTL != nil)
+	th.CheckEquals(t, updatedAuthorizationTTL, *updated.AuthorizationTTL)
 	th.AssertTrue(t, updated.Description != nil)
 	th.CheckEquals(t, description, *updated.Description)
 	th.CheckEquals(t, false, updated.Enabled)
 	th.CheckDeepEquals(t, remoteIDs, updated.RemoteIDs)
+
+	// Reset the nullable fields using the documented sentinel values.
+	resetAuthorizationTTL := -1
+	emptyDescription := ""
+	noRemoteIDs := []string{}
+	resetOpts := federation.UpdateIdentityProviderOpts{
+		AuthorizationTTL: &resetAuthorizationTTL,
+		Description:      &emptyDescription,
+		RemoteIDs:        &noRemoteIDs,
+	}
+	reset, err := federation.UpdateIdentityProvider(context.TODO(), client, identityProviderID, resetOpts).Extract()
+	th.AssertNoErr(t, err)
+	th.CheckEquals(t, (*int)(nil), reset.AuthorizationTTL)
+	th.CheckEquals(t, (*string)(nil), reset.Description)
+	th.CheckEquals(t, 0, len(reset.RemoteIDs))
 
 	err = federation.DeleteIdentityProvider(context.TODO(), client, identityProviderID).ExtractErr()
 	th.AssertNoErr(t, err)
@@ -212,8 +245,13 @@ func TestProtocolsCRUD(t *testing.T) {
 	th.AssertNoErr(t, err)
 	defer federation.DeleteMapping(context.TODO(), client, updatedMappingID)
 
+	domain, err := CreateDomain(t, client, &domains.CreateOpts{Enabled: gophercloud.Disabled})
+	th.AssertNoErr(t, err)
+	defer DeleteDomain(t, client, domain.ID)
+
 	_, err = federation.CreateIdentityProvider(context.TODO(), client, identityProviderID, federation.CreateIdentityProviderOpts{
-		Enabled: gophercloud.Enabled,
+		DomainID: domain.ID,
+		Enabled:  gophercloud.Enabled,
 	}).Extract()
 	th.AssertNoErr(t, err)
 	defer federation.DeleteIdentityProvider(context.TODO(), client, identityProviderID)
