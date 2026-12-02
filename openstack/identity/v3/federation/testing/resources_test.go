@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gophercloud/gophercloud/v2"
+	"github.com/gophercloud/gophercloud/v2/internal/ptr"
 	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/federation"
 	th "github.com/gophercloud/gophercloud/v2/testhelper"
 	"github.com/gophercloud/gophercloud/v2/testhelper/client"
@@ -70,11 +71,7 @@ func TestFederationResourceIDEscaping(t *testing.T) {
 	}
 }
 
-func TestIdentityProviders(t *testing.T) {
-	fakeServer := th.SetupHTTP()
-	defer fakeServer.Teardown()
-
-	const createOutput = `
+const identityProviderOutput = `
 {
 	"identity_provider": {
 		"authorization_ttl": 30,
@@ -89,7 +86,7 @@ func TestIdentityProviders(t *testing.T) {
 		"remote_ids": ["acme_id_1", "acme_id_2"]
 	}
 }`
-	const updateOutput = `
+const updatedIdentityProviderOutput = `
 {
 	"identity_provider": {
 		"authorization_ttl": 15,
@@ -105,6 +102,23 @@ func TestIdentityProviders(t *testing.T) {
 	}
 }`
 
+var expectedIdentityProvider = &federation.IdentityProvider{
+	AuthorizationTTL: ptr.To(30),
+	DomainID:         "1789d1",
+	Description:      ptr.To("Stores ACME identities"),
+	Enabled:          true,
+	ID:               "ACME",
+	Links: map[string]any{
+		"protocols": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols",
+		"self":      "http://example.com/OS-FEDERATION/identity_providers/ACME",
+	},
+	RemoteIDs: []string{"acme_id_1", "acme_id_2"},
+}
+
+func TestListIdentityProviders(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
 	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers", func(w http.ResponseWriter, r *http.Request) {
 		th.TestMethod(t, r, http.MethodGet)
 		th.TestHeader(t, r, "Accept", "application/json")
@@ -116,41 +130,6 @@ func TestIdentityProviders(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"identity_providers":[%s],"links":{"next":null,"previous":null}}`,
 			`{"authorization_ttl":null,"domain_id":"1789d1","description":null,"enabled":true,"id":"ACME","links":{"self":"http://example.com/OS-FEDERATION/identity_providers/ACME"},"remote_ids":["acme_id_1","acme_id_2"]}`)
-	})
-
-	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
-		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
-		switch r.Method {
-		case http.MethodPut:
-			th.TestJSONRequest(t, r, `{
-				"identity_provider": {
-					"authorization_ttl": 30,
-					"domain_id": "1789d1",
-					"description": "Stores ACME identities",
-					"enabled": true,
-					"remote_ids": ["acme_id_1", "acme_id_2"]
-				}
-			}`)
-			w.WriteHeader(http.StatusCreated)
-			fmt.Fprint(w, createOutput)
-		case http.MethodGet:
-			th.TestHeader(t, r, "Accept", "application/json")
-			fmt.Fprint(w, createOutput)
-		case http.MethodPatch:
-			th.TestJSONRequest(t, r, `{
-				"identity_provider": {
-					"authorization_ttl": 15,
-					"description": "Updated ACME identities",
-					"enabled": false,
-					"remote_ids": []
-				}
-			}`)
-			fmt.Fprint(w, updateOutput)
-		case http.MethodDelete:
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			t.Fatalf("unexpected method: %s", r.Method)
-		}
 	})
 
 	listOpts := federation.ListIdentityProvidersOpts{
@@ -171,6 +150,27 @@ func TestIdentityProviders(t *testing.T) {
 		"self": "http://example.com/OS-FEDERATION/identity_providers/ACME",
 	}, identityProviders[0].Links)
 	th.CheckDeepEquals(t, []string{"acme_id_1", "acme_id_2"}, identityProviders[0].RemoteIDs)
+}
+
+func TestCreateIdentityProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodPut)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestJSONRequest(t, r, `{
+			"identity_provider": {
+				"authorization_ttl": 30,
+				"domain_id": "1789d1",
+				"description": "Stores ACME identities",
+				"enabled": true,
+				"remote_ids": ["acme_id_1", "acme_id_2"]
+			}
+		}`)
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, identityProviderOutput)
+	})
 
 	createOpts := federation.CreateIdentityProviderOpts{
 		AuthorizationTTL: gophercloud.IntToPointer(30),
@@ -179,23 +179,44 @@ func TestIdentityProviders(t *testing.T) {
 		Enabled:          gophercloud.Enabled,
 		RemoteIDs:        []string{"acme_id_1", "acme_id_2"},
 	}
-	created, err := federation.CreateIdentityProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME", createOpts).Extract()
+	actual, err := federation.CreateIdentityProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME", createOpts).Extract()
 	th.AssertNoErr(t, err)
-	th.CheckEquals(t, "ACME", created.ID)
-	th.CheckEquals(t, "1789d1", created.DomainID)
-	th.AssertTrue(t, created.Description != nil)
-	th.CheckEquals(t, "Stores ACME identities", *created.Description)
-	th.CheckEquals(t, true, created.Enabled)
-	th.CheckEquals(t, 30, *created.AuthorizationTTL)
-	th.CheckDeepEquals(t, map[string]any{
-		"protocols": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols",
-		"self":      "http://example.com/OS-FEDERATION/identity_providers/ACME",
-	}, created.Links)
-	th.CheckDeepEquals(t, []string{"acme_id_1", "acme_id_2"}, created.RemoteIDs)
+	th.CheckDeepEquals(t, expectedIdentityProvider, actual)
+}
+
+func TestGetIdentityProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodGet)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestHeader(t, r, "Accept", "application/json")
+		fmt.Fprint(w, identityProviderOutput)
+	})
 
 	actual, err := federation.GetIdentityProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME").Extract()
 	th.AssertNoErr(t, err)
-	th.CheckDeepEquals(t, created, actual)
+	th.CheckDeepEquals(t, expectedIdentityProvider, actual)
+}
+
+func TestUpdateIdentityProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodPatch)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestJSONRequest(t, r, `{
+			"identity_provider": {
+				"authorization_ttl": 15,
+				"description": "Updated ACME identities",
+				"enabled": false,
+				"remote_ids": []
+			}
+		}`)
+		fmt.Fprint(w, updatedIdentityProviderOutput)
+	})
 
 	description := "Updated ACME identities"
 	remoteIDs := []string{}
@@ -212,8 +233,19 @@ func TestIdentityProviders(t *testing.T) {
 	th.CheckEquals(t, "Updated ACME identities", *updated.Description)
 	th.CheckEquals(t, false, updated.Enabled)
 	th.CheckDeepEquals(t, []string{}, updated.RemoteIDs)
+}
 
-	err = federation.DeleteIdentityProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME").ExtractErr()
+func TestDeleteIdentityProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodDelete)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	err := federation.DeleteIdentityProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME").ExtractErr()
 	th.AssertNoErr(t, err)
 }
 
@@ -253,11 +285,7 @@ func TestIdentityProviderUpdateOptsNullableFields(t *testing.T) {
 	}`, actual)
 }
 
-func TestProtocols(t *testing.T) {
-	fakeServer := th.SetupHTTP()
-	defer fakeServer.Teardown()
-
-	const createOutput = `
+const protocolOutput = `
 {
 	"protocol": {
 		"id": "saml2",
@@ -269,7 +297,7 @@ func TestProtocols(t *testing.T) {
 		"remote_id_attribute": "Shib-Identity-Provider"
 	}
 }`
-	const updateOutput = `
+const updatedProtocolOutput = `
 {
 	"protocol": {
 		"id": "saml2",
@@ -281,6 +309,20 @@ func TestProtocols(t *testing.T) {
 		"remote_id_attribute": "HTTP_OIDC_ISS"
 	}
 }`
+
+var expectedProtocol = &federation.Protocol{
+	ID: "saml2",
+	Links: map[string]any{
+		"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
+		"self":              "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2",
+	},
+	MappingID:         "mapping-1",
+	RemoteIDAttribute: ptr.To("Shib-Identity-Provider"),
+}
+
+func TestListProtocols(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
 
 	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME/protocols", func(w http.ResponseWriter, r *http.Request) {
 		th.TestMethod(t, r, http.MethodGet)
@@ -300,36 +342,6 @@ func TestProtocols(t *testing.T) {
 		}`)
 	})
 
-	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME/protocols/saml2", func(w http.ResponseWriter, r *http.Request) {
-		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
-		switch r.Method {
-		case http.MethodPut:
-			th.TestJSONRequest(t, r, `{
-				"protocol": {
-					"mapping_id": "mapping-1",
-					"remote_id_attribute": "Shib-Identity-Provider"
-				}
-			}`)
-			w.WriteHeader(http.StatusCreated)
-			fmt.Fprint(w, createOutput)
-		case http.MethodGet:
-			th.TestHeader(t, r, "Accept", "application/json")
-			fmt.Fprint(w, createOutput)
-		case http.MethodPatch:
-			th.TestJSONRequest(t, r, `{
-				"protocol": {
-					"mapping_id": "mapping-2",
-					"remote_id_attribute": "HTTP_OIDC_ISS"
-				}
-			}`)
-			fmt.Fprint(w, updateOutput)
-		case http.MethodDelete:
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			t.Fatalf("unexpected method: %s", r.Method)
-		}
-	})
-
 	allPages, err := federation.ListProtocols(client.ServiceClient(fakeServer), "ACME").AllPages(context.TODO())
 	th.AssertNoErr(t, err)
 	protocols, err := federation.ExtractProtocols(allPages)
@@ -342,25 +354,65 @@ func TestProtocols(t *testing.T) {
 	}, protocols[0].Links)
 	th.CheckEquals(t, "mapping-1", protocols[0].MappingID)
 	th.CheckEquals(t, (*string)(nil), protocols[0].RemoteIDAttribute)
+}
+
+func TestCreateProtocol(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME/protocols/saml2", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodPut)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestJSONRequest(t, r, `{
+			"protocol": {
+				"mapping_id": "mapping-1",
+				"remote_id_attribute": "Shib-Identity-Provider"
+			}
+		}`)
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, protocolOutput)
+	})
 
 	createOpts := federation.CreateProtocolOpts{
 		MappingID:         "mapping-1",
 		RemoteIDAttribute: "Shib-Identity-Provider",
 	}
-	created, err := federation.CreateProtocol(context.TODO(), client.ServiceClient(fakeServer), "ACME", "saml2", createOpts).Extract()
+	actual, err := federation.CreateProtocol(context.TODO(), client.ServiceClient(fakeServer), "ACME", "saml2", createOpts).Extract()
 	th.AssertNoErr(t, err)
-	th.CheckEquals(t, "saml2", created.ID)
-	th.CheckEquals(t, "mapping-1", created.MappingID)
-	th.CheckDeepEquals(t, map[string]any{
-		"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
-		"self":              "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2",
-	}, created.Links)
-	th.AssertTrue(t, created.RemoteIDAttribute != nil)
-	th.CheckEquals(t, "Shib-Identity-Provider", *created.RemoteIDAttribute)
+	th.CheckDeepEquals(t, expectedProtocol, actual)
+}
+
+func TestGetProtocol(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME/protocols/saml2", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodGet)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestHeader(t, r, "Accept", "application/json")
+		fmt.Fprint(w, protocolOutput)
+	})
 
 	actual, err := federation.GetProtocol(context.TODO(), client.ServiceClient(fakeServer), "ACME", "saml2").Extract()
 	th.AssertNoErr(t, err)
-	th.CheckDeepEquals(t, created, actual)
+	th.CheckDeepEquals(t, expectedProtocol, actual)
+}
+
+func TestUpdateProtocol(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME/protocols/saml2", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodPatch)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestJSONRequest(t, r, `{
+			"protocol": {
+				"mapping_id": "mapping-2",
+				"remote_id_attribute": "HTTP_OIDC_ISS"
+			}
+		}`)
+		fmt.Fprint(w, updatedProtocolOutput)
+	})
 
 	remoteIDAttribute := "HTTP_OIDC_ISS"
 	updateOpts := federation.UpdateProtocolOpts{
@@ -372,8 +424,19 @@ func TestProtocols(t *testing.T) {
 	th.CheckEquals(t, "mapping-2", updated.MappingID)
 	th.AssertTrue(t, updated.RemoteIDAttribute != nil)
 	th.CheckEquals(t, "HTTP_OIDC_ISS", *updated.RemoteIDAttribute)
+}
 
-	err = federation.DeleteProtocol(context.TODO(), client.ServiceClient(fakeServer), "ACME", "saml2").ExtractErr()
+func TestDeleteProtocol(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/identity_providers/ACME/protocols/saml2", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodDelete)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	err := federation.DeleteProtocol(context.TODO(), client.ServiceClient(fakeServer), "ACME", "saml2").ExtractErr()
 	th.AssertNoErr(t, err)
 }
 
@@ -382,11 +445,7 @@ func TestProtocolCreateOptsValidation(t *testing.T) {
 	th.AssertErr(t, err)
 }
 
-func TestServiceProviders(t *testing.T) {
-	fakeServer := th.SetupHTTP()
-	defer fakeServer.Teardown()
-
-	const createOutput = `
+const serviceProviderOutput = `
 {
 	"service_provider": {
 		"auth_url": "https://example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
@@ -400,7 +459,7 @@ func TestServiceProviders(t *testing.T) {
 		"sp_url": "https://example.com/Shibboleth.sso/SAML2/ECP"
 	}
 }`
-	const updateOutput = `
+const updatedServiceProviderOutput = `
 {
 	"service_provider": {
 		"auth_url": "https://new.example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
@@ -414,6 +473,22 @@ func TestServiceProviders(t *testing.T) {
 		"sp_url": "https://new.example.com/Shibboleth.sso/SAML2/ECP"
 	}
 }`
+
+var expectedServiceProvider = &federation.ServiceProvider{
+	AuthURL:     "https://example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
+	Description: ptr.To("Remote Service Provider"),
+	Enabled:     true,
+	ID:          "ACME",
+	Links: map[string]any{
+		"self": "https://example.com/v3/OS-FEDERATION/service_providers/ACME",
+	},
+	RelayStatePrefix: ptr.To("ss:mem:"),
+	SPURL:            "https://example.com/Shibboleth.sso/SAML2/ECP",
+}
+
+func TestListServiceProviders(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
 
 	fakeServer.Mux.HandleFunc("/OS-FEDERATION/service_providers", func(w http.ResponseWriter, r *http.Request) {
 		th.TestMethod(t, r, http.MethodGet)
@@ -440,42 +515,6 @@ func TestServiceProviders(t *testing.T) {
 		}`)
 	})
 
-	fakeServer.Mux.HandleFunc("/OS-FEDERATION/service_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
-		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
-		switch r.Method {
-		case http.MethodPut:
-			th.TestJSONRequest(t, r, `{
-				"service_provider": {
-					"auth_url": "https://example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
-					"description": "Remote Service Provider",
-					"enabled": true,
-					"relay_state_prefix": "ss:mem:",
-					"sp_url": "https://example.com/Shibboleth.sso/SAML2/ECP"
-				}
-			}`)
-			w.WriteHeader(http.StatusCreated)
-			fmt.Fprint(w, createOutput)
-		case http.MethodGet:
-			th.TestHeader(t, r, "Accept", "application/json")
-			fmt.Fprint(w, createOutput)
-		case http.MethodPatch:
-			th.TestJSONRequest(t, r, `{
-				"service_provider": {
-					"auth_url": "https://new.example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
-					"description": "Updated Service Provider",
-					"enabled": false,
-					"relay_state_prefix": "ss:temp:",
-					"sp_url": "https://new.example.com/Shibboleth.sso/SAML2/ECP"
-				}
-			}`)
-			fmt.Fprint(w, updateOutput)
-		case http.MethodDelete:
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			t.Fatalf("unexpected method: %s", r.Method)
-		}
-	})
-
 	listOpts := federation.ListServiceProvidersOpts{
 		ID:      "ACME",
 		Enabled: gophercloud.Enabled,
@@ -494,6 +533,27 @@ func TestServiceProviders(t *testing.T) {
 	}, serviceProviders[0].Links)
 	th.CheckEquals(t, (*string)(nil), serviceProviders[0].RelayStatePrefix)
 	th.CheckEquals(t, "https://example.com/sp", serviceProviders[0].SPURL)
+}
+
+func TestCreateServiceProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/service_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodPut)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestJSONRequest(t, r, `{
+			"service_provider": {
+				"auth_url": "https://example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
+				"description": "Remote Service Provider",
+				"enabled": true,
+				"relay_state_prefix": "ss:mem:",
+				"sp_url": "https://example.com/Shibboleth.sso/SAML2/ECP"
+			}
+		}`)
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprint(w, serviceProviderOutput)
+	})
 
 	createRelayStatePrefix := "ss:mem:"
 	createOpts := federation.CreateServiceProviderOpts{
@@ -503,23 +563,45 @@ func TestServiceProviders(t *testing.T) {
 		RelayStatePrefix: &createRelayStatePrefix,
 		SPURL:            "https://example.com/Shibboleth.sso/SAML2/ECP",
 	}
-	created, err := federation.CreateServiceProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME", createOpts).Extract()
+	actual, err := federation.CreateServiceProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME", createOpts).Extract()
 	th.AssertNoErr(t, err)
-	th.CheckEquals(t, "ACME", created.ID)
-	th.CheckEquals(t, createOpts.AuthURL, created.AuthURL)
-	th.AssertTrue(t, created.Description != nil)
-	th.CheckEquals(t, createOpts.Description, *created.Description)
-	th.CheckEquals(t, true, created.Enabled)
-	th.CheckDeepEquals(t, map[string]any{
-		"self": "https://example.com/v3/OS-FEDERATION/service_providers/ACME",
-	}, created.Links)
-	th.AssertTrue(t, created.RelayStatePrefix != nil)
-	th.CheckEquals(t, createRelayStatePrefix, *created.RelayStatePrefix)
-	th.CheckEquals(t, createOpts.SPURL, created.SPURL)
+	th.CheckDeepEquals(t, expectedServiceProvider, actual)
+}
+
+func TestGetServiceProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/service_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodGet)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestHeader(t, r, "Accept", "application/json")
+		fmt.Fprint(w, serviceProviderOutput)
+	})
 
 	actual, err := federation.GetServiceProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME").Extract()
 	th.AssertNoErr(t, err)
-	th.CheckDeepEquals(t, created, actual)
+	th.CheckDeepEquals(t, expectedServiceProvider, actual)
+}
+
+func TestUpdateServiceProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/service_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodPatch)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestJSONRequest(t, r, `{
+			"service_provider": {
+				"auth_url": "https://new.example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
+				"description": "Updated Service Provider",
+				"enabled": false,
+				"relay_state_prefix": "ss:temp:",
+				"sp_url": "https://new.example.com/Shibboleth.sso/SAML2/ECP"
+			}
+		}`)
+		fmt.Fprint(w, updatedServiceProviderOutput)
+	})
 
 	authURL := "https://new.example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth"
 	description := "Updated Service Provider"
@@ -541,8 +623,19 @@ func TestServiceProviders(t *testing.T) {
 	th.AssertTrue(t, updated.RelayStatePrefix != nil)
 	th.CheckEquals(t, relayStatePrefix, *updated.RelayStatePrefix)
 	th.CheckEquals(t, spURL, updated.SPURL)
+}
 
-	err = federation.DeleteServiceProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME").ExtractErr()
+func TestDeleteServiceProvider(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/OS-FEDERATION/service_providers/ACME", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, http.MethodDelete)
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	err := federation.DeleteServiceProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME").ExtractErr()
 	th.AssertNoErr(t, err)
 }
 
