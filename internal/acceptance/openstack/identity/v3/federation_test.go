@@ -237,6 +237,9 @@ func TestProtocolsCRUD(t *testing.T) {
 	th.AssertNoErr(t, err)
 	protocols, err := federation.ExtractProtocols(allPages)
 	th.AssertNoErr(t, err)
+	th.AssertEquals(t, 1, len(protocols))
+	th.AssertTrue(t, protocols[0].RemoteIDAttribute != nil)
+	th.CheckEquals(t, createOpts.RemoteIDAttribute, *protocols[0].RemoteIDAttribute)
 	tools.PrintResource(t, protocols)
 
 	remoteIDAttribute := "HTTP_UPDATED_OIDC_ISS"
@@ -248,10 +251,16 @@ func TestProtocolsCRUD(t *testing.T) {
 	th.AssertNoErr(t, err)
 	th.CheckEquals(t, updatedMappingID, updated.MappingID)
 
-	actual, err = federation.GetProtocol(context.TODO(), client, identityProviderID, protocolID).Extract()
+	// Keystone only returns remote_id_attribute when listing protocols.
+	allPages, err = federation.ListProtocols(client, identityProviderID).AllPages(context.TODO())
 	th.AssertNoErr(t, err)
-	th.AssertTrue(t, actual.RemoteIDAttribute != nil)
-	th.CheckEquals(t, remoteIDAttribute, *actual.RemoteIDAttribute)
+	protocols, err = federation.ExtractProtocols(allPages)
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, 1, len(protocols))
+	th.CheckEquals(t, protocolID, protocols[0].ID)
+	th.CheckEquals(t, updatedMappingID, protocols[0].MappingID)
+	th.AssertTrue(t, protocols[0].RemoteIDAttribute != nil)
+	th.CheckEquals(t, remoteIDAttribute, *protocols[0].RemoteIDAttribute)
 
 	err = federation.DeleteProtocol(context.TODO(), client, identityProviderID, protocolID).ExtractErr()
 	th.AssertNoErr(t, err)
