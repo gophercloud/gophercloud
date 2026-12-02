@@ -27,7 +27,7 @@ func mappingsRootURL(c *gophercloud.ServiceClient) string {
 }
 
 func mappingsResourceURL(c *gophercloud.ServiceClient, mappingID string) string {
-	return c.ServiceURL(rootPath, mappingsPath, mappingID)
+	return c.ServiceURL(rootPath, mappingsPath, url.PathEscape(mappingID))
 }
 
 func protocolsRootURL(c *gophercloud.ServiceClient, identityProviderID string) string {

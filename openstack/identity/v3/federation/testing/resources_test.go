@@ -28,6 +28,13 @@ func TestFederationResourceIDEscaping(t *testing.T) {
 			},
 		},
 		{
+			name: "mapping",
+			path: "/OS-FEDERATION/mappings/ACME%23EU",
+			run: func(c *gophercloud.ServiceClient) error {
+				return federation.DeleteMapping(ctx, c, "ACME#EU").ExtractErr()
+			},
+		},
+		{
 			name: "protocol collection",
 			path: "/OS-FEDERATION/identity_providers/ACME%23EU/protocols",
 			run: func(c *gophercloud.ServiceClient) error {
