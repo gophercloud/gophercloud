@@ -320,6 +320,11 @@ type Protocol struct {
 	// ID is the unique ID of the protocol.
 	ID string `json:"id"`
 
+	// IdentityProviderID is the ID of the identity provider the protocol
+	// belongs to. The Identity service only returns it from ListProtocols; it
+	// is empty in the results of CreateProtocol, GetProtocol and UpdateProtocol.
+	IdentityProviderID string `json:"idp_id"`
+
 	// Links contains links related to the protocol.
 	Links map[string]any `json:"links"`
 
@@ -327,8 +332,9 @@ type Protocol struct {
 	MappingID string `json:"mapping_id"`
 
 	// RemoteIDAttribute is the name of the attribute used to obtain the remote
-	// identity provider ID. It is nil when the Identity service omits the
-	// attribute from the response.
+	// identity provider ID. The Identity service only returns it from
+	// ListProtocols, where it is nil if no attribute is set; it is always nil
+	// in the results of CreateProtocol, GetProtocol and UpdateProtocol.
 	RemoteIDAttribute *string `json:"remote_id_attribute"`
 }
 

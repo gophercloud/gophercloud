@@ -238,6 +238,7 @@ func TestProtocolsCRUD(t *testing.T) {
 	protocols, err := federation.ExtractProtocols(allPages)
 	th.AssertNoErr(t, err)
 	th.AssertEquals(t, 1, len(protocols))
+	th.CheckEquals(t, identityProviderID, protocols[0].IdentityProviderID)
 	th.AssertTrue(t, protocols[0].RemoteIDAttribute != nil)
 	th.CheckEquals(t, createOpts.RemoteIDAttribute, *protocols[0].RemoteIDAttribute)
 	tools.PrintResource(t, protocols)
