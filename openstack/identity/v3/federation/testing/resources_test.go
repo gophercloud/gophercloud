@@ -445,6 +445,12 @@ func TestProtocolCreateOptsValidation(t *testing.T) {
 	th.AssertErr(t, err)
 }
 
+func TestProtocolUpdateOptsValidation(t *testing.T) {
+	remoteIDAttribute := "HTTP_OIDC_ISS"
+	_, err := (federation.UpdateProtocolOpts{RemoteIDAttribute: &remoteIDAttribute}).ToProtocolUpdateMap()
+	th.AssertErr(t, err)
+}
+
 const serviceProviderOutput = `
 {
 	"service_provider": {
