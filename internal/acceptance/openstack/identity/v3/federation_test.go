@@ -248,6 +248,11 @@ func TestProtocolsCRUD(t *testing.T) {
 	th.AssertNoErr(t, err)
 	th.CheckEquals(t, updatedMappingID, updated.MappingID)
 
+	actual, err = federation.GetProtocol(context.TODO(), client, identityProviderID, protocolID).Extract()
+	th.AssertNoErr(t, err)
+	th.AssertTrue(t, actual.RemoteIDAttribute != nil)
+	th.CheckEquals(t, remoteIDAttribute, *actual.RemoteIDAttribute)
+
 	err = federation.DeleteProtocol(context.TODO(), client, identityProviderID, protocolID).ExtractErr()
 	th.AssertNoErr(t, err)
 
