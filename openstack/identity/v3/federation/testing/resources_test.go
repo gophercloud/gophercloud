@@ -495,11 +495,12 @@ func TestServiceProviders(t *testing.T) {
 	th.CheckEquals(t, (*string)(nil), serviceProviders[0].RelayStatePrefix)
 	th.CheckEquals(t, "https://example.com/sp", serviceProviders[0].SPURL)
 
+	createRelayStatePrefix := "ss:mem:"
 	createOpts := federation.CreateServiceProviderOpts{
 		AuthURL:          "https://example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
 		Description:      "Remote Service Provider",
 		Enabled:          gophercloud.Enabled,
-		RelayStatePrefix: "ss:mem:",
+		RelayStatePrefix: &createRelayStatePrefix,
 		SPURL:            "https://example.com/Shibboleth.sso/SAML2/ECP",
 	}
 	created, err := federation.CreateServiceProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME", createOpts).Extract()
@@ -513,7 +514,7 @@ func TestServiceProviders(t *testing.T) {
 		"self": "https://example.com/v3/OS-FEDERATION/service_providers/ACME",
 	}, created.Links)
 	th.AssertTrue(t, created.RelayStatePrefix != nil)
-	th.CheckEquals(t, createOpts.RelayStatePrefix, *created.RelayStatePrefix)
+	th.CheckEquals(t, createRelayStatePrefix, *created.RelayStatePrefix)
 	th.CheckEquals(t, createOpts.SPURL, created.SPURL)
 
 	actual, err := federation.GetServiceProvider(context.TODO(), client.ServiceClient(fakeServer), "ACME").Extract()
@@ -569,4 +570,20 @@ func TestServiceProviderUpdateOptsEmptyFields(t *testing.T) {
 func TestServiceProviderCreateOptsValidation(t *testing.T) {
 	_, err := (federation.CreateServiceProviderOpts{}).ToServiceProviderCreateMap()
 	th.AssertErr(t, err)
+}
+
+func TestServiceProviderCreateOptsRelayStatePrefix(t *testing.T) {
+	opts := federation.CreateServiceProviderOpts{
+		AuthURL: "https://example.com/auth",
+		SPURL:   "https://example.com/sp",
+	}
+	actual, err := opts.ToServiceProviderCreateMap()
+	th.AssertNoErr(t, err)
+	th.AssertJSONEquals(t, `{"service_provider":{"auth_url":"https://example.com/auth","sp_url":"https://example.com/sp"}}`, actual)
+
+	emptyPrefix := ""
+	opts.RelayStatePrefix = &emptyPrefix
+	actual, err = opts.ToServiceProviderCreateMap()
+	th.AssertNoErr(t, err)
+	th.AssertJSONEquals(t, `{"service_provider":{"auth_url":"https://example.com/auth","sp_url":"https://example.com/sp","relay_state_prefix":""}}`, actual)
 }

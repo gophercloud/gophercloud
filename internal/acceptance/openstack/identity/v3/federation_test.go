@@ -268,11 +268,12 @@ func TestServiceProvidersCRUD(t *testing.T) {
 	client, err := clients.NewIdentityV3Client()
 	th.AssertNoErr(t, err)
 
+	createRelayStatePrefix := "ss:mem:"
 	createOpts := federation.CreateServiceProviderOpts{
 		AuthURL:          "https://example.com/v3/OS-FEDERATION/identity_providers/acme/protocols/saml2/auth",
 		Description:      "Gophercloud acceptance test service provider",
 		Enabled:          gophercloud.Enabled,
-		RelayStatePrefix: "ss:mem:",
+		RelayStatePrefix: &createRelayStatePrefix,
 		SPURL:            "https://example.com/Shibboleth.sso/SAML2/ECP",
 	}
 	created, err := federation.CreateServiceProvider(context.TODO(), client, serviceProviderID, createOpts).Extract()
@@ -285,7 +286,7 @@ func TestServiceProvidersCRUD(t *testing.T) {
 	th.CheckEquals(t, createOpts.Description, *created.Description)
 	th.CheckEquals(t, true, created.Enabled)
 	th.AssertTrue(t, created.RelayStatePrefix != nil)
-	th.CheckEquals(t, createOpts.RelayStatePrefix, *created.RelayStatePrefix)
+	th.CheckEquals(t, createRelayStatePrefix, *created.RelayStatePrefix)
 	th.CheckEquals(t, createOpts.SPURL, created.SPURL)
 
 	actual, err := federation.GetServiceProvider(context.TODO(), client, serviceProviderID).Extract()
