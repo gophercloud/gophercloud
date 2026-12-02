@@ -285,6 +285,8 @@ func TestIdentityProviderUpdateOptsNullableFields(t *testing.T) {
 	}`, actual)
 }
 
+// Keystone filters single-protocol responses down to id, mapping_id and
+// links; remote_id_attribute and idp_id are only returned by the list call.
 const protocolOutput = `
 {
 	"protocol": {
@@ -293,8 +295,7 @@ const protocolOutput = `
 			"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
 			"self": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2"
 		},
-		"mapping_id": "mapping-1",
-		"remote_id_attribute": "Shib-Identity-Provider"
+		"mapping_id": "mapping-1"
 	}
 }`
 const updatedProtocolOutput = `
@@ -305,8 +306,7 @@ const updatedProtocolOutput = `
 			"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
 			"self": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2"
 		},
-		"mapping_id": "mapping-2",
-		"remote_id_attribute": "HTTP_OIDC_ISS"
+		"mapping_id": "mapping-2"
 	}
 }`
 
@@ -316,8 +316,7 @@ var expectedProtocol = &federation.Protocol{
 		"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
 		"self":              "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2",
 	},
-	MappingID:         "mapping-1",
-	RemoteIDAttribute: ptr.To("Shib-Identity-Provider"),
+	MappingID: "mapping-1",
 }
 
 func TestListProtocols(t *testing.T) {
@@ -330,15 +329,29 @@ func TestListProtocols(t *testing.T) {
 		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{
-			"protocols": [{
-				"id": "saml2",
-				"links": {
-					"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
-					"self": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2"
+			"protocols": [
+				{
+					"id": "saml2",
+					"idp_id": "ACME",
+					"links": {
+						"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
+						"self": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2"
+					},
+					"mapping_id": "mapping-1",
+					"remote_id_attribute": "Shib-Identity-Provider"
 				},
-				"mapping_id": "mapping-1"
-			}],
-			"links": {"next": null, "previous": null}
+				{
+					"id": "openid",
+					"idp_id": "ACME",
+					"links": {
+						"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
+						"self": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/openid"
+					},
+					"mapping_id": "mapping-2",
+					"remote_id_attribute": null
+				}
+			],
+			"links": {"next": null, "previous": null, "self": "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols"}
 		}`)
 	})
 
@@ -346,14 +359,27 @@ func TestListProtocols(t *testing.T) {
 	th.AssertNoErr(t, err)
 	protocols, err := federation.ExtractProtocols(allPages)
 	th.AssertNoErr(t, err)
-	th.AssertEquals(t, 1, len(protocols))
-	th.CheckEquals(t, "saml2", protocols[0].ID)
-	th.CheckDeepEquals(t, map[string]any{
-		"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
-		"self":              "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2",
-	}, protocols[0].Links)
-	th.CheckEquals(t, "mapping-1", protocols[0].MappingID)
-	th.CheckEquals(t, (*string)(nil), protocols[0].RemoteIDAttribute)
+	th.CheckDeepEquals(t, []federation.Protocol{
+		{
+			ID:                 "saml2",
+			IdentityProviderID: "ACME",
+			Links: map[string]any{
+				"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
+				"self":              "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/saml2",
+			},
+			MappingID:         "mapping-1",
+			RemoteIDAttribute: ptr.To("Shib-Identity-Provider"),
+		},
+		{
+			ID:                 "openid",
+			IdentityProviderID: "ACME",
+			Links: map[string]any{
+				"identity_provider": "http://example.com/OS-FEDERATION/identity_providers/ACME",
+				"self":              "http://example.com/OS-FEDERATION/identity_providers/ACME/protocols/openid",
+			},
+			MappingID: "mapping-2",
+		},
+	}, protocols)
 }
 
 func TestCreateProtocol(t *testing.T) {
@@ -421,9 +447,9 @@ func TestUpdateProtocol(t *testing.T) {
 	}
 	updated, err := federation.UpdateProtocol(context.TODO(), client.ServiceClient(fakeServer), "ACME", "saml2", updateOpts).Extract()
 	th.AssertNoErr(t, err)
+	th.CheckEquals(t, "saml2", updated.ID)
 	th.CheckEquals(t, "mapping-2", updated.MappingID)
-	th.AssertTrue(t, updated.RemoteIDAttribute != nil)
-	th.CheckEquals(t, "HTTP_OIDC_ISS", *updated.RemoteIDAttribute)
+	th.CheckEquals(t, (*string)(nil), updated.RemoteIDAttribute)
 }
 
 func TestDeleteProtocol(t *testing.T) {
