@@ -8,7 +8,9 @@ import (
 // VolumeAttachment contains attachment information between a volume
 // and server.
 type VolumeAttachment struct {
-	// ID is a unique id of the attachment.
+	// ID is the ID of the attached volume.
+	// Starting with the 2.89 microversion it is no longer returned by List and
+	// Get: use VolumeID or AttachmentID instead.
 	ID string `json:"id"`
 
 	// Device is what device the volume is attached as.
@@ -27,6 +29,16 @@ type VolumeAttachment struct {
 	// DeleteOnTermination specifies whether or not to delete the volume when the server
 	// is destroyed. Requires 2.79 microversion
 	DeleteOnTermination *bool `json:"delete_on_termination"`
+
+	// AttachmentID is the UUID of the associated volume attachment in the
+	// Block Storage service. It is only returned by List and Get.
+	// Requires microversion 2.89 or later.
+	AttachmentID *string `json:"attachment_id"`
+
+	// BDMUUID is the UUID of the block device mapping record in the Compute
+	// service for the attachment. It is only returned by List and Get.
+	// Requires microversion 2.89 or later.
+	BDMUUID *string `json:"bdm_uuid"`
 }
 
 // VolumeAttachmentPage stores a single page all of VolumeAttachment
