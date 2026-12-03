@@ -3,12 +3,17 @@
 // Example use:
 //
 //	ctx := context.Background()
-//	ao, eo, tlsConfig, err := clouds.Parse()
+//	cloud, eo, tlsConfig, err := clouds.Parse()
 //	if err != nil {
 //		panic(err)
 //	}
 //
-//	providerClient, err := config.NewProviderClient(ctx, ao, config.WithTLSConfig(tlsConfig))
+//	opts, err := cloud.ToAuthOptions(auth.WithTLSConfig(tlsConfig))
+//	if err != nil {
+//		panic(err)
+//	}
+//
+//	providerClient, err := config.NewProviderClient(ctx, opts, config.WithTLSConfig(tlsConfig))
 //	if err != nil {
 //		panic(err)
 //	}
@@ -23,6 +28,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"reflect"
@@ -52,17 +58,21 @@ import (
 //
 // Search locations, as well as individual `clouds.yaml` properties, can be
 // overwritten with functional options.
-func Parse(opts ...ParseOption) (gophercloud.AuthOptions, gophercloud.EndpointOpts, *tls.Config, error) {
+func Parse(opts ...ParseOption) (Cloud, gophercloud.EndpointOpts, *tls.Config, error) {
 	options := cloudOpts{
 		cloudName:    os.Getenv("OS_CLOUD"),
 		region:       os.Getenv("OS_REGION_NAME"),
 		endpointType: os.Getenv("OS_INTERFACE"),
-		locations: func() []string {
+		locations: func() map[cloudsType][]string {
+			out := make(map[cloudsType][]string)
 			if path := os.Getenv("OS_CLIENT_CONFIG_FILE"); path != "" {
-				return []string{path}
+				out[cloudsDefault] = []string{path}
 			}
-			return nil
+			return out
 		}(),
+		locationsOverridden: make(map[cloudsType]bool),
+		readers:             make(map[cloudsType]io.Reader),
+		readersOverridden:   make(map[cloudsType]bool),
 	}
 
 	for _, apply := range opts {
@@ -70,117 +80,162 @@ func Parse(opts ...ParseOption) (gophercloud.AuthOptions, gophercloud.EndpointOp
 	}
 
 	if options.cloudName == "" {
-		return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("the empty string \"\" is not a valid cloud name")
+		return Cloud{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("the empty string \"\" is not a valid cloud name")
 	}
 
-	// Set the defaults and open the files for reading. This code only runs
-	// if no override has been set, because it is fallible.
-	if options.cloudsyamlReader == nil {
-		if len(options.locations) < 1 {
-			cwd, err := os.Getwd()
-			if err != nil {
-				return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("failed to get the current working directory: %w", err)
-			}
-			// Use XDG_CONFIG_HOME or fall back to ~/.config, matching the
-			// OpenStack convention for clouds.yaml location on all platforms.
-			userConfig := os.Getenv("XDG_CONFIG_HOME")
-			if userConfig == "" {
-				homeDir, err := os.UserHomeDir()
-				if err != nil {
-					return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("failed to get the user home directory: %w", err)
-				}
-				userConfig = path.Join(homeDir, ".config")
-			}
-			options.locations = []string{path.Join(cwd, "clouds.yaml"), path.Join(userConfig, "openstack", "clouds.yaml"), path.Join("/etc", "openstack", "clouds.yaml")}
-		}
-
-		for _, cloudsPath := range options.locations {
-			f, err := os.Open(cloudsPath)
-			if err != nil {
-				continue
-			}
-			defer f.Close()
-			options.cloudsyamlReader = f
-
-			if options.secureyamlReader == nil {
-				securePath := path.Join(path.Dir(cloudsPath), "secure.yaml")
-				secureF, err := os.Open(securePath)
-				if err == nil {
-					defer secureF.Close()
-					options.secureyamlReader = secureF
-				}
-			}
-			break
-		}
-		if options.cloudsyamlReader == nil {
-			return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("clouds file not found. Search locations were: %v", options.locations)
-		}
+	clouds, err := readClouds(&options, cloudsDefault)
+	if err != nil {
+		return Cloud{}, gophercloud.EndpointOpts{}, nil, err
 	}
 
-	// Parse the YAML payloads.
-	var clouds Clouds
-	if err := yaml.NewDecoder(options.cloudsyamlReader).Decode(&clouds); err != nil {
-		return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, err
-	}
-
-	cloud, ok := clouds.Clouds[options.cloudName]
+	cloud, ok := clouds[options.cloudName]
 	if !ok {
-		return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("cloud %q not found in clouds.yaml", options.cloudName)
+		return Cloud{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("cloud %q not found in clouds.yaml", options.cloudName)
 	}
 
-	if options.secureyamlReader != nil {
-		var secureClouds Clouds
-		if err := yaml.NewDecoder(options.secureyamlReader).Decode(&secureClouds); err != nil {
-			return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("failed to parse secure.yaml: %w", err)
+	secureClouds, err := readClouds(&options, secure)
+	if err != nil {
+		// For secure.yaml we ignore if there is not secure.yaml file found
+		if _, ok := err.(ErrFileNotFound); !ok {
+			return Cloud{}, gophercloud.EndpointOpts{}, nil, err
 		}
 
-		if secureCloud, ok := secureClouds.Clouds[options.cloudName]; ok {
-			// If secureCloud has content and it differs from the cloud entry,
-			// merge the two together.
-			if !reflect.DeepEqual((gophercloud.AuthOptions{}), secureClouds) && !reflect.DeepEqual(clouds, secureClouds) {
-				var err error
-				cloud, err = mergeClouds(secureCloud, cloud)
-				if err != nil {
-					return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("unable to merge information from clouds.yaml and secure.yaml")
-				}
+	}
+	secure, ok := secureClouds[options.cloudName]
+	if ok {
+		if !reflect.DeepEqual(cloud, secure) {
+			cloud, err = mergeClouds(secure, cloud)
+			if err != nil {
+				return Cloud{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("unable to merge information from clouds.yaml and secure.yaml: %w", err)
 			}
 		}
+	}
+
+	var profile string
+	if cloud.Profile != "" {
+		profile = cloud.Profile
+	} else if cloud.Cloud != "" {
+		profile = cloud.Cloud
+	}
+
+	if profile != "" {
+		publicsCloud, err := readClouds(&options, public)
+		if err != nil {
+			return Cloud{}, gophercloud.EndpointOpts{}, nil, err
+		}
+
+		public, ok := publicsCloud[profile]
+		if ok {
+			cloud, err = mergeClouds(cloud, public)
+			if err != nil {
+				return Cloud{}, gophercloud.EndpointOpts{}, nil, err
+			}
+		}
+	}
+
+	if cloud.Auth != nil {
+		normalizeDomain(&cloud)
 	}
 
 	tlsConfig, err := computeTLSConfig(cloud, options)
 	if err != nil {
-		return gophercloud.AuthOptions{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("unable to compute TLS configuration: %w", err)
+		return Cloud{}, gophercloud.EndpointOpts{}, nil, fmt.Errorf("unable to compute TLS configuration: %w", err)
 	}
 
 	endpointType := coalesce(options.endpointType, cloud.EndpointType, cloud.Interface)
 
-	var scope *gophercloud.AuthScope
-	if trustID := cloud.AuthInfo.TrustID; trustID != "" {
-		scope = &gophercloud.AuthScope{
-			TrustID: trustID,
-		}
-	}
-
-	return gophercloud.AuthOptions{
-			IdentityEndpoint:            coalesce(options.authURL, cloud.AuthInfo.AuthURL),
-			Username:                    coalesce(options.username, cloud.AuthInfo.Username),
-			UserID:                      coalesce(options.userID, cloud.AuthInfo.UserID),
-			Password:                    coalesce(options.password, cloud.AuthInfo.Password),
-			DomainID:                    coalesce(options.domainID, cloud.AuthInfo.UserDomainID, cloud.AuthInfo.ProjectDomainID, cloud.AuthInfo.DomainID),
-			DomainName:                  coalesce(options.domainName, cloud.AuthInfo.UserDomainName, cloud.AuthInfo.ProjectDomainName, cloud.AuthInfo.DomainName),
-			TenantID:                    coalesce(options.projectID, cloud.AuthInfo.ProjectID),
-			TenantName:                  coalesce(options.projectName, cloud.AuthInfo.ProjectName),
-			TokenID:                     coalesce(options.token, cloud.AuthInfo.Token),
-			Scope:                       coalesce(options.scope, scope),
-			ApplicationCredentialID:     coalesce(options.applicationCredentialID, cloud.AuthInfo.ApplicationCredentialID),
-			ApplicationCredentialName:   coalesce(options.applicationCredentialName, cloud.AuthInfo.ApplicationCredentialName),
-			ApplicationCredentialSecret: coalesce(options.applicationCredentialSecret, cloud.AuthInfo.ApplicationCredentialSecret),
-		}, gophercloud.EndpointOpts{
+	return cloud,
+		gophercloud.EndpointOpts{
 			Region:       coalesce(options.region, cloud.RegionName),
 			Availability: computeAvailability(endpointType),
 		},
 		tlsConfig,
 		nil
+}
+
+func readClouds(options *cloudOpts, ctype cloudsType) (map[string]Cloud, error) {
+	// Set the defaults and open the files for reading. This code only runs
+	// if no override has been set, because it is fallible.
+	if options.readers[ctype] == nil {
+		// WithCloudsYaml was given to override clouds.yaml content
+		// don't look up secure.yaml from filesystem
+		if ctype == secure && options.readersOverridden[cloudsDefault] {
+			return map[string]Cloud{}, nil
+		}
+
+		if len(options.locations[ctype]) < 1 {
+			// WithLocation was given and with no WithSecureLocation, try to read
+			// secure.yaml aside clouds.yaml found
+			if ctype == secure && options.locationsOverridden[cloudsDefault] && !options.locationsOverridden[secure] {
+				options.locations[ctype] = []string{options.secureAsideLocation}
+			} else {
+
+				cwd, err := os.Getwd()
+				if err != nil {
+					return map[string]Cloud{}, fmt.Errorf("failed to get the current working directory: %w", err)
+				}
+				userConfig, err := getUserConfig()
+				if err != nil {
+					return map[string]Cloud{}, err
+				}
+				options.locations[ctype] = []string{path.Join(cwd, string(ctype)), path.Join(userConfig, "openstack", string(ctype)), path.Join("/etc", "openstack", string(ctype))}
+
+			}
+		}
+
+		for _, cloudsPath := range options.locations[ctype] {
+			f, err := os.Open(cloudsPath)
+			if err != nil {
+				continue
+			}
+			defer f.Close()
+			options.readers[ctype] = f
+			if ctype == cloudsDefault {
+				aside := path.Join(path.Dir(cloudsPath), "secure.yaml")
+				options.secureAsideLocation = aside
+			}
+			break
+		}
+		if options.readers[ctype] == nil {
+			return map[string]Cloud{}, ErrFileNotFound{
+				file:            string(ctype),
+				searchLocations: options.locations[ctype]}
+		}
+	}
+
+	// Parse the YAML payloads.
+	var cloudsMap map[string]Cloud
+	if ctype == public {
+		var clouds PublicClouds
+		if err := yaml.NewDecoder(options.readers[ctype]).Decode(&clouds); err != nil {
+			return map[string]Cloud{}, err
+		}
+		cloudsMap = clouds.Clouds
+	} else {
+		var clouds Clouds
+		if err := yaml.NewDecoder(options.readers[ctype]).Decode(&clouds); err != nil {
+			return map[string]Cloud{}, err
+		}
+		cloudsMap = clouds.Clouds
+	}
+
+	return cloudsMap, nil
+}
+
+func getUserConfig() (string, error) {
+	// Use XDG_CONFIG_HOME or fall back to ~/.config, matching the
+	// OpenStack convention for clouds.yaml location on all platforms.
+	userConfig := os.Getenv("XDG_CONFIG_HOME")
+	if userConfig != "" {
+		return userConfig, nil
+	}
+
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get the user home directory: %w", err)
+	}
+	userConfig = path.Join(homeDir, ".config")
+	return userConfig, nil
 }
 
 // computeAvailability is a helper method to determine the endpoint type
@@ -207,7 +262,7 @@ func coalesce[T comparable](items ...T) T {
 	return t
 }
 
-// mergeClouds merges two Clouds recursively (the AuthInfo also gets merged).
+// mergeClouds merges two Clouds recursively (the Auth map also gets merged).
 // In case both Clouds define a value, the value in the 'override' cloud takes precedence
 func mergeClouds(override, cloud Cloud) (Cloud, error) {
 	overrideJson, err := json.Marshal(override)
@@ -239,6 +294,33 @@ func mergeClouds(override, cloud Cloud) (Cloud, error) {
 		return Cloud{}, err
 	}
 	return mergedCloud, nil
+}
+
+func normalizeDomain(cloud *Cloud) {
+	projectID, _ := cloud.Auth["project_id"].(string)
+	projectName, _ := cloud.Auth["project_name"].(string)
+	userID, _ := cloud.Auth["user_id"].(string)
+	projectScoped := projectID != "" || projectName != ""
+
+	for _, mapping := range []struct{ source, user, project string }{
+		{"domain_id", "user_domain_id", "project_domain_id"},
+		{"domain_name", "user_domain_name", "project_domain_name"},
+	} {
+		value := cloud.Auth[mapping.source]
+		if value != nil && value != "" {
+			if userID == "" &&
+				(cloud.Auth["user_domain_id"] == nil || cloud.Auth["user_domain_id"] == "") &&
+				(cloud.Auth["user_domain_name"] == nil || cloud.Auth["user_domain_name"] == "") {
+				cloud.Auth[mapping.user] = value
+			}
+			if projectScoped && (cloud.Auth[mapping.project] == nil || cloud.Auth[mapping.project] == "") {
+				cloud.Auth[mapping.project] = value
+			}
+		}
+		if projectScoped {
+			delete(cloud.Auth, mapping.source)
+		}
+	}
 }
 
 // merges two interfaces. In cases where a value is defined for both 'overridingInterface' and

@@ -746,6 +746,22 @@ const NodeDetailBIOSSettingsBody = `
 }
 `
 
+const NodeDetailBIOSSettingsInt64BoundBody = `
+{
+  "bios": [
+   {
+      "name": "CoreDisableMask_0_0",
+      "value": "0",
+      "attribute_type": "Integer",
+      "allowable_values": [],
+      "lower_bound": 0,
+      "upper_bound": 9223372036854775807,
+      "read_only": false
+   }
+   ]
+}
+`
+
 const NodeSingleBIOSSettingBody = `
 {
   "Setting": {
@@ -873,7 +889,10 @@ const NodeFirmwareListBody = `
       "component": "bios",
       "initial_version": "U30 v2.36 (07/16/2020)",
       "current_version": "U30 v2.36 (07/16/2020)",
-      "last_version_flashed": null
+      "last_version_flashed": null,
+      "vendor": "HPE",
+      "model": "ProLiant DL380 Gen10",
+      "serial_number": "CZ12345678"
    },
    {
       "created_at": "2023-10-03T18:30:00+00:00",
@@ -1401,6 +1420,9 @@ var (
 	createdAtFirmware, _ = time.Parse(time.RFC3339, "2023-10-03T18:30:00+00:00")
 	updatedAtFirmware, _ = time.Parse(time.RFC3339, "2023-10-03T18:45:54+00:00")
 	lastVersion          = "iLO 5 v2.81"
+	firmwareVendor       = "HPE"
+	firmwareModel        = "ProLiant DL380 Gen10"
+	firmwareSerial       = "CZ12345678"
 	NodeFirmwareList     = []nodes.FirmwareComponent{
 		{
 			CreatedAt:          createdAtFirmware,
@@ -1409,6 +1431,9 @@ var (
 			InitialVersion:     "U30 v2.36 (07/16/2020)",
 			CurrentVersion:     "U30 v2.36 (07/16/2020)",
 			LastVersionFlashed: "",
+			Vendor:             &firmwareVendor,
+			Model:              &firmwareModel,
+			SerialNumber:       &firmwareSerial,
 		},
 		{
 			CreatedAt:          createdAtFirmware,
@@ -1623,6 +1648,15 @@ func HandleNodeChangeProvisionStateService(t *testing.T, fakeServer th.FakeServe
 	})
 }
 
+func HandleNodeChangeProvisionStateServiceWithRunbook(t *testing.T, fakeServer th.FakeServer) {
+	fakeServer.Mux.HandleFunc("/nodes/1234asdf/states/provision", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, "PUT")
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestJSONRequest(t, r, `{"target": "service", "runbook": "CUSTOM_AWESOME"}`)
+		w.WriteHeader(http.StatusAccepted)
+	})
+}
+
 // HandleChangePowerStateSuccessfully sets up the test server to respond to a change power state request for a node
 func HandleChangePowerStateSuccessfully(t *testing.T, fakeServer th.FakeServer) {
 	fakeServer.Mux.HandleFunc("/nodes/1234asdf/states/power", func(w http.ResponseWriter, r *http.Request) {
@@ -1711,6 +1745,16 @@ func HandleListDetailBIOSSettingsSuccessfully(t *testing.T, fakeServer th.FakeSe
 	})
 }
 
+func HandleListDetailBIOSSettingsInt64BoundSuccessfully(t *testing.T, fakeServer th.FakeServer) {
+	fakeServer.Mux.HandleFunc("/nodes/1234asdf/bios", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, "GET")
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestHeader(t, r, "Accept", "application/json")
+
+		fmt.Fprint(w, NodeDetailBIOSSettingsInt64BoundBody)
+	})
+}
+
 func HandleGetBIOSSettingSuccessfully(t *testing.T, fakeServer th.FakeServer) {
 	fakeServer.Mux.HandleFunc("/nodes/1234asdf/bios/ProcVirtualization", func(w http.ResponseWriter, r *http.Request) {
 		th.TestMethod(t, r, "GET")
@@ -1728,6 +1772,31 @@ func HandleGetVendorPassthruMethodsSuccessfully(t *testing.T, fakeServer th.Fake
 		th.TestHeader(t, r, "Accept", "application/json")
 
 		fmt.Fprint(w, NodeVendorPassthruMethodsBody)
+	})
+}
+
+func HandleCallNodeVendorPassthruSuccessfully(t *testing.T, fakeServer th.FakeServer) {
+	fakeServer.Mux.HandleFunc("/nodes/1234asdf/vendor_passthru", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, "POST")
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestHeader(t, r, "Accept", "application/json")
+		th.TestFormValues(t, r, map[string]string{"method": "reset_bmc"})
+		th.TestJSONRequest(t, r, `{"force": true}`)
+
+		w.Header().Add("Content-Type", "application/json")
+		fmt.Fprint(w, `{"result":"ok"}`)
+	})
+}
+
+func HandleCallAsyncNodeVendorPassthruSuccessfully(t *testing.T, fakeServer th.FakeServer) {
+	fakeServer.Mux.HandleFunc("/nodes/1234asdf/vendor_passthru", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, "POST")
+		th.TestHeader(t, r, "X-Auth-Token", client.TokenID)
+		th.TestHeader(t, r, "Accept", "application/json")
+		th.TestFormValues(t, r, map[string]string{"method": "async_reset"})
+		th.TestJSONRequest(t, r, `{"force": true}`)
+
+		w.WriteHeader(http.StatusAccepted)
 	})
 }
 

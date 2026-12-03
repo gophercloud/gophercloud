@@ -7,9 +7,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // DefaultUserAgent is the default User-Agent string set in the request header.
@@ -84,6 +86,20 @@ type ProviderClient struct {
 	// authentication functions for different Identity service versions.
 	ReauthFunc func(context.Context) error
 
+	// ReauthBeforeTokenExpiration specifies how long before the token expires
+	// the client should reauthenticate proactively, before issuing a request
+	// that would carry the expiring token. If non-zero and the token's
+	// expiration time is known, a request made within this window of the
+	// expiration triggers ReauthFunc before it is sent. If the
+	// reauthentication fails, the request proceeds with the current token and
+	// a 401 response triggers the existing reauth-and-retry behavior. A zero
+	// value disables proactive reauthentication.
+	//
+	// Proactive reauthentication is only active when ReauthFunc is set. The
+	// margin should be smaller than the token lifetime; otherwise every
+	// request triggers a reauthentication.
+	ReauthBeforeTokenExpiration time.Duration
+
 	// Throwaway determines whether if this client is a throw-away client. It's a copy of user's provider client
 	// with the token and reauth func zeroed. Such client can be used to perform reauthorization.
 	Throwaway bool
@@ -107,6 +123,11 @@ type ProviderClient struct {
 	reauthmut *reauthlock
 
 	authResult AuthResult
+
+	// tokenExpiry is the expiration time of the currently cached token, if
+	// known. It is populated from the AuthResult when the result exposes the
+	// token's expiration.
+	tokenExpiry time.Time
 }
 
 // reauthlock represents a set of attributes used to help in the reauthentication process.
@@ -135,16 +156,25 @@ func (f *reauthFuture) Set(err error) {
 	close(f.done)
 }
 
-func (f *reauthFuture) Get() error {
-	<-f.done
-	return f.err
+func (f *reauthFuture) Get(ctx context.Context) error {
+	select {
+	case <-f.done:
+		return f.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // AuthenticatedHeaders returns a map of HTTP headers that are common for all
 // authenticated service requests. Blocks if Reauthenticate is in progress.
-func (client *ProviderClient) AuthenticatedHeaders() (m map[string]string) {
+func (client *ProviderClient) AuthenticatedHeaders() map[string]string {
+	headers, _ := client.authenticatedHeaders(context.Background())
+	return headers
+}
+
+func (client *ProviderClient) authenticatedHeaders(ctx context.Context) (map[string]string, error) {
 	if client.IsThrowaway() {
-		return
+		return nil, nil
 	}
 	if client.reauthmut != nil {
 		// If a Reauthenticate is in progress, wait for it to complete.
@@ -152,14 +182,37 @@ func (client *ProviderClient) AuthenticatedHeaders() (m map[string]string) {
 		ongoing := client.reauthmut.ongoing
 		client.reauthmut.Unlock()
 		if ongoing != nil {
-			_ = ongoing.Get()
+			if err := ongoing.Get(ctx); err != nil && ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 		}
 	}
 	t := client.Token()
 	if t == "" {
-		return
+		return nil, nil
 	}
-	return map[string]string{"X-Auth-Token": t}
+	if client.ReauthFunc != nil && client.ReauthBeforeTokenExpiration > 0 {
+		if expiry := client.TokenExpiry(); !expiry.IsZero() && !time.Now().Add(client.ReauthBeforeTokenExpiration).Before(expiry) {
+			// The token expires within the margin (or already did): reauthenticate
+			// before sending. If the reauthentication fails, proceed with the
+			// current token; a 401 response triggers the existing reauth-and-retry
+			// behavior.
+			if err := client.Reauthenticate(ctx, t); err == nil {
+				t = client.Token()
+			}
+		}
+	}
+
+	// get headers through the auth.AuthenticatedHeaders interface
+	if result := client.GetAuthResult(); result != nil {
+		if r, ok := result.(interface{ AuthenticatedHeaders() map[string]string }); ok {
+			if id, err := result.ExtractTokenID(); err == nil && id == t {
+				return r.AuthenticatedHeaders(), nil
+			}
+		}
+	}
+
+	return map[string]string{"X-Auth-Token": t}, nil
 }
 
 // UseTokenLock creates a mutex that is used to allow safe concurrent access to the auth token.
@@ -193,6 +246,16 @@ func (client *ProviderClient) Token() string {
 	return client.TokenID
 }
 
+// TokenExpiry safely returns the expiration time of the cached token, or the
+// zero time if it is unknown.
+func (client *ProviderClient) TokenExpiry() time.Time {
+	if client.mut != nil {
+		client.mut.RLock()
+		defer client.mut.RUnlock()
+	}
+	return client.tokenExpiry
+}
+
 // SetToken safely sets the value of the auth token in the ProviderClient. Applications may
 // use this method in a custom ReauthFunc.
 //
@@ -204,6 +267,7 @@ func (client *ProviderClient) SetToken(t string) {
 	}
 	client.TokenID = t
 	client.authResult = nil
+	client.tokenExpiry = time.Time{}
 }
 
 // SetTokenAndAuthResult safely sets the value of the auth token in the
@@ -225,6 +289,10 @@ func (client *ProviderClient) SetTokenAndAuthResult(r AuthResult) error {
 	}
 	client.TokenID = tokenID
 	client.authResult = r
+	client.tokenExpiry = time.Time{}
+	if e, ok := r.(interface{ TokenExpiry() time.Time }); ok {
+		client.tokenExpiry = e.TokenExpiry()
+	}
 	return nil
 }
 
@@ -241,6 +309,7 @@ func (client *ProviderClient) CopyTokenFrom(other *ProviderClient) {
 	}
 	client.TokenID = other.TokenID
 	client.authResult = other.authResult
+	client.tokenExpiry = other.tokenExpiry
 }
 
 // IsThrowaway safely reads the value of the client Throwaway field.
@@ -287,7 +356,7 @@ func (client *ProviderClient) Reauthenticate(ctx context.Context, previousToken 
 
 	// If Reauthenticate is running elsewhere, wait for its result.
 	if ongoing != nil {
-		return ongoing.Get()
+		return ongoing.Get(ctx)
 	}
 
 	// Perform the actual reauthentication.
@@ -354,6 +423,75 @@ func (client *ProviderClient) Request(ctx context.Context, method, url string, o
 	})
 }
 
+// httpClientForRequest returns a copy of client.HTTPClient to issue one request
+// with. When the caller has not set a redirect policy, the copy gets
+// stripTokenOnCrossOriginRedirect, so the token never travels to another
+// origin than the one it was sent to. A CheckRedirect set by the caller is
+// used as is.
+func (client *ProviderClient) httpClientForRequest() *http.Client {
+	httpClient := client.HTTPClient
+	if httpClient.CheckRedirect == nil {
+		httpClient.CheckRedirect = stripTokenOnCrossOriginRedirect
+	}
+	return &httpClient
+}
+
+// stripTokenOnCrossOriginRedirect is the redirect policy applied when the
+// caller sets none. It keeps net/http's limit of ten redirects and follows
+// every redirect, but a redirect to another origin (scheme, host or port)
+// than the original request goes out without X-Auth-Token.
+//
+// net/http removes Authorization on a cross-host redirect by itself and knows
+// nothing about the OpenStack token header. Without this policy a redirect
+// from a configured endpoint, for example from a proxy or load balancer
+// rewrite, a lapsed DNS name a service still redirects to, or an https to
+// http downgrade, hands the token to whatever host the Location header
+// names. The original request is the reference, so a chain that leaves the
+// origin and comes back does not regain the token.
+func stripTokenOnCrossOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if leftOrigin(via, req) {
+		req.Header.Del("X-Auth-Token")
+	}
+	return nil
+}
+
+// leftOrigin reports whether req, or any redirect before it, is on another
+// origin than the original request. net/http rebuilds every redirected
+// request from the original one, so once a chain has left the origin the
+// token must stay off even on a hop that comes back.
+func leftOrigin(via []*http.Request, req *http.Request) bool {
+	origin := via[0].URL
+	for _, hop := range via[1:] {
+		if !sameOrigin(origin, hop.URL) {
+			return true
+		}
+	}
+	return !sameOrigin(origin, req.URL)
+}
+
+// sameOrigin reports whether two URLs share scheme, host and effective port.
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		portOrDefault(a) == portOrDefault(b)
+}
+
+func portOrDefault(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
+}
+
 func (client *ProviderClient) doRequest(ctx context.Context, method, url string, options *RequestOpts, state *requestState) (*http.Response, error) {
 	var body io.Reader
 	var contentType *string
@@ -399,6 +537,17 @@ func (client *ProviderClient) doRequest(ctx context.Context, method, url string,
 	// Set the User-Agent header
 	req.Header.Set("User-Agent", client.UserAgent.Join())
 
+	// get latest token from client
+	authenticatedHeaders, err := client.authenticatedHeaders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range authenticatedHeaders {
+		req.Header.Set(k, v)
+	}
+
+	prereqtok := req.Header.Get("X-Auth-Token")
+
 	if options.MoreHeaders != nil {
 		for k, v := range options.MoreHeaders {
 			req.Header.Set(k, v)
@@ -409,15 +558,8 @@ func (client *ProviderClient) doRequest(ctx context.Context, method, url string,
 		req.Header.Del(v)
 	}
 
-	// get latest token from client
-	for k, v := range client.AuthenticatedHeaders() {
-		req.Header.Set(k, v)
-	}
-
-	prereqtok := req.Header.Get("X-Auth-Token")
-
 	// Issue the request.
-	resp, err := client.HTTPClient.Do(req)
+	resp, err := client.httpClientForRequest().Do(req)
 	if err != nil {
 		if client.RetryFunc != nil {
 			var e error
@@ -531,7 +673,13 @@ func (client *ProviderClient) doRequest(ctx context.Context, method, url string,
 			_, err = io.Copy(io.Discard, resp.Body)
 			return resp, err
 		}
-		if err := json.NewDecoder(resp.Body).Decode(options.JSONResponse); err != nil {
+		// UseNumber keeps integers that do not fit in float64 (for example
+		// signed 64-bit maximum BIOS bounds) exact when JSONResponse is any.
+		// Extract() round-trips Body through json.Marshal; float64 rounding
+		// makes that second unmarshal fail for int fields.
+		dec := json.NewDecoder(resp.Body)
+		dec.UseNumber()
+		if err := dec.Decode(options.JSONResponse); err != nil {
 			if client.RetryFunc != nil {
 				var e error
 				state.retries = state.retries + 1

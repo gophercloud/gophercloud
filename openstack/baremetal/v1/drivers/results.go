@@ -149,17 +149,14 @@ func (r DriverPage) IsEmpty() (bool, error) {
 	return len(s) == 0, err
 }
 
-// NextPageURL uses the response's embedded link reference to navigate to the
-// next page of results.
+// NextPageURL returns the URL of the next page, which Ironic returns as the
+// top-level "next" field when more results are available.
 func (r DriverPage) NextPageURL(endpointURL string) (string, error) {
 	var s struct {
-		Links []gophercloud.Link `json:"drivers_links"`
+		Next string `json:"next"`
 	}
 	err := r.ExtractInto(&s)
-	if err != nil {
-		return "", err
-	}
-	return gophercloud.ExtractNextURL(s.Links)
+	return s.Next, err
 }
 
 // ExtractDrivers interprets the results of a single page from ListDrivers()
@@ -205,5 +202,36 @@ func (r GetDiskPropertiesResult) Extract() (*DiskProperties, error) {
 // GetDiskPropertiesResult is the response from a GetDriverDiskProperties operation.
 // Call its Extract method to interpret it as DiskProperties.
 type GetDiskPropertiesResult struct {
+	gophercloud.Result
+}
+
+type VendorPassthruMethod struct {
+	HTTPMethods []string `json:"http_methods"`
+	Async       bool     `json:"async"`
+	Description string   `json:"description"`
+	Attach      bool     `json:"attach"`
+}
+
+// Extract interprets a ListVendorPassthruMethodsResult as generic vendor passthru method metadata.
+func (r ListVendorPassthruMethodsResult) Extract() (map[string]VendorPassthruMethod, error) {
+	var s map[string]VendorPassthruMethod
+	err := r.ExtractInto(&s)
+	return s, err
+}
+
+// Extract interprets a CallVendorPassthruResult as an arbitrary JSON object.
+func (r CallVendorPassthruResult) Extract() (map[string]any, error) {
+	var s map[string]any
+	err := r.ExtractInto(&s)
+	return s, err
+}
+
+// ListVendorPassthruMethodsResult is the response from a ListVendorPassthruMethods operation.
+type ListVendorPassthruMethodsResult struct {
+	gophercloud.Result
+}
+
+// CallVendorPassthruResult is the response from a CallVendorPassthru operation.
+type CallVendorPassthruResult struct {
 	gophercloud.Result
 }

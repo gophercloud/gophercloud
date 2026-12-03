@@ -117,6 +117,15 @@ func CreateListenerHTTP(t *testing.T, client *gophercloud.ServiceClient, lb *loa
 // CreateLoadBalancer will create a load balancer with a random name on a given
 // subnet. An error will be returned if the loadbalancer could not be created.
 func CreateLoadBalancer(t *testing.T, client *gophercloud.ServiceClient, subnetID string, tags []string, policyID string, additionalVips []loadbalancers.AdditionalVip) (*loadbalancers.LoadBalancer, error) {
+	return createLoadBalancer(t, client, subnetID, tags, policyID, additionalVips, nil)
+}
+
+// CreateLoadBalancerWithVIPSecurityGroups will create a load balancer with custom VIP security groups.
+func CreateLoadBalancerWithVIPSecurityGroups(t *testing.T, client *gophercloud.ServiceClient, subnetID string, tags []string, vipSecGroupIDs []string) (*loadbalancers.LoadBalancer, error) {
+	return createLoadBalancer(t, client, subnetID, tags, "", nil, vipSecGroupIDs)
+}
+
+func createLoadBalancer(t *testing.T, client *gophercloud.ServiceClient, subnetID string, tags []string, policyID string, additionalVips []loadbalancers.AdditionalVip, vipSecGroupIDs []string) (*loadbalancers.LoadBalancer, error) {
 	lbName := tools.RandomString("TESTACCT-", 8)
 	lbDescription := tools.RandomString("TESTACCT-DESC-", 8)
 
@@ -135,6 +144,10 @@ func CreateLoadBalancer(t *testing.T, client *gophercloud.ServiceClient, subnetI
 
 	if len(policyID) > 0 {
 		createOpts.VipQosPolicyID = policyID
+	}
+
+	if len(vipSecGroupIDs) > 0 {
+		createOpts.VipSecGroupIDs = vipSecGroupIDs
 	}
 
 	lb, err := loadbalancers.Create(context.TODO(), client, createOpts).Extract()
@@ -162,6 +175,10 @@ func CreateLoadBalancer(t *testing.T, client *gophercloud.ServiceClient, subnetI
 
 	if len(policyID) > 0 {
 		th.AssertEquals(t, lb.VipQosPolicyID, policyID)
+	}
+
+	if len(vipSecGroupIDs) > 0 {
+		th.AssertDeepEquals(t, lb.VipSecGroupIDs, vipSecGroupIDs)
 	}
 
 	return lb, nil
@@ -197,17 +214,20 @@ func CreateLoadBalancerFullyPopulated(t *testing.T, client *gophercloud.ServiceC
 			Description:  listenerDescription,
 			Protocol:     listeners.ProtocolHTTP,
 			ProtocolPort: listenerPort,
+			Tags:         tags,
 			DefaultPool: &pools.CreateOpts{
 				Name:        poolName,
 				Description: poolDescription,
 				Protocol:    pools.ProtocolHTTP,
 				LBMethod:    pools.LBMethodLeastConnections,
+				Tags:        tags,
 				Members: []pools.CreateMemberOpts{{
 					Name:         memberName,
 					ProtocolPort: memberPort,
 					Weight:       &memberWeight,
 					Address:      "1.2.3.4",
 					SubnetID:     subnetID,
+					Tags:         tags,
 				}},
 				Monitor: &monitors.CreateOpts{
 					Delay:          10,
@@ -216,6 +236,7 @@ func CreateLoadBalancerFullyPopulated(t *testing.T, client *gophercloud.ServiceC
 					MaxRetriesDown: 4,
 					Type:           monitors.TypeHTTP,
 					HTTPVersion:    "1.0",
+					Tags:           tags,
 				},
 			},
 			L7Policies: []l7policies.CreateOpts{{
@@ -282,7 +303,11 @@ func CreateLoadBalancerFullyPopulated(t *testing.T, client *gophercloud.ServiceC
 	th.AssertEquals(t, "1.0", lb.Pools[0].Monitor.HTTPVersion)
 
 	if len(tags) > 0 {
-		th.AssertDeepEquals(t, lb.Tags, tags)
+		th.AssertTagsEqual(t, tags, lb.Tags)
+		th.AssertTagsEqual(t, tags, lb.Listeners[0].Tags)
+		th.AssertTagsEqual(t, tags, lb.Pools[0].Tags)
+		th.AssertTagsEqual(t, tags, lb.Pools[0].Members[0].Tags)
+		th.AssertTagsEqual(t, tags, lb.Pools[0].Monitor.Tags)
 	}
 
 	return lb, nil
@@ -479,7 +504,7 @@ func CreateL7Policy(t *testing.T, client *gophercloud.ServiceClient, listener *l
 	th.AssertEquals(t, policy.ListenerID, listener.ID)
 	th.AssertEquals(t, policy.Action, string(l7policies.ActionRedirectToURL))
 	th.AssertEquals(t, "http://www.example.com", policy.RedirectURL)
-	th.AssertDeepEquals(t, policy.Tags, tags)
+	th.AssertTagsEqual(t, tags, policy.Tags)
 
 	return policy, nil
 }
@@ -509,7 +534,7 @@ func CreateL7Rule(t *testing.T, client *gophercloud.ServiceClient, policyID stri
 	th.AssertEquals(t, rule.RuleType, string(l7policies.TypePath))
 	th.AssertEquals(t, rule.CompareType, string(l7policies.CompareTypeStartWith))
 	th.AssertEquals(t, "/api", rule.Value)
-	th.AssertDeepEquals(t, rule.Tags, tags)
+	th.AssertTagsEqual(t, tags, rule.Tags)
 
 	return rule, nil
 }

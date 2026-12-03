@@ -21,27 +21,27 @@ type ListOptsBuilder interface {
 // SortDir sets the direction, and is either `asc' or `desc'.
 // Marker and Limit are used for the pagination.
 type ListOpts struct {
-	ID               string `q:"id"`
-	Name             string `q:"name"`
-	DefaultQuota     int    `q:"default_quota"`
-	TenantID         string `q:"tenant_id"`
-	ProjectID        string `q:"project_id"`
-	DefaultPrefixLen int    `q:"default_prefixlen"`
-	MinPrefixLen     int    `q:"min_prefixlen"`
-	MaxPrefixLen     int    `q:"max_prefixlen"`
-	AddressScopeID   string `q:"address_scope_id"`
-	IPVersion        int    `q:"ip_version"`
-	Shared           *bool  `q:"shared"`
-	Description      string `q:"description"`
-	IsDefault        *bool  `q:"is_default"`
-	Limit            int    `q:"limit"`
-	Marker           string `q:"marker"`
-	SortKey          string `q:"sort_key"`
-	SortDir          string `q:"sort_dir"`
-	Tags             string `q:"tags"`
-	TagsAny          string `q:"tags-any"`
-	NotTags          string `q:"not-tags"`
-	NotTagsAny       string `q:"not-tags-any"`
+	ID               string   `q:"id"`
+	Name             string   `q:"name"`
+	DefaultQuota     int      `q:"default_quota"`
+	TenantID         string   `q:"tenant_id"`
+	ProjectID        string   `q:"project_id"`
+	DefaultPrefixLen int      `q:"default_prefixlen"`
+	MinPrefixLen     int      `q:"min_prefixlen"`
+	MaxPrefixLen     int      `q:"max_prefixlen"`
+	AddressScopeID   string   `q:"address_scope_id"`
+	IPVersion        int      `q:"ip_version"`
+	Shared           *bool    `q:"shared"`
+	Description      string   `q:"description"`
+	IsDefault        *bool    `q:"is_default"`
+	Limit            int      `q:"limit"`
+	Marker           string   `q:"marker"`
+	SortKey          string   `q:"sort_key"`
+	SortDir          string   `q:"sort_dir"`
+	Tags             []string `q:"tags" format:"comma-separated"`
+	TagsAny          []string `q:"tags-any" format:"comma-separated"`
+	NotTags          []string `q:"not-tags" format:"comma-separated"`
+	NotTagsAny       []string `q:"not-tags-any" format:"comma-separated"`
 	// type int does not allow to filter with revision_number=0
 	RevisionNumber int `q:"revision_number"`
 }
@@ -92,7 +92,7 @@ type CreateOpts struct {
 
 	// DefaultQuota is the per-project quota on the prefix space
 	// that can be allocated from the subnetpool for project subnets.
-	DefaultQuota int `json:"default_quota,omitempty"`
+	DefaultQuota *int `json:"default_quota,omitempty"`
 
 	// TenantID is the id of the Identity project.
 	TenantID string `json:"tenant_id,omitempty"`
@@ -236,6 +236,52 @@ func Update(ctx context.Context, c *gophercloud.ServiceClient, subnetPoolID stri
 	resp, err := c.Put(ctx, updateURL(c, subnetPoolID), b, &r.Body, &gophercloud.RequestOpts{
 		MoreHeaders: h,
 		OkCodes:     []int{200},
+	})
+	_, r.Header, r.Err = gophercloud.ParseResponse(resp, err)
+	return
+}
+
+type PrefixesOpsOptsBuilder interface {
+	ToSubnetPoolPrefixesOpsMap() (map[string]any, error)
+}
+
+// PrefixesOpsOpts represents the prefixes passed to the operation.
+type PrefixesOpsOpts struct {
+	// Prefixes is a list of subnet prefixes to add or remove from the
+	// subnet pool.
+	Prefixes []string `json:"prefixes,omitempty"`
+}
+
+// ToSubnetPoolPrefixesOpsMap builds a request body from PrefixesOpsOpts.
+func (opts PrefixesOpsOpts) ToSubnetPoolPrefixesOpsMap() (map[string]any, error) {
+	return gophercloud.BuildRequestBody(opts, "")
+}
+
+// AddPrefixes accepts a PrefixesOpsOpts and adds new prefixes to an
+// existing subnet.
+func AddPrefixes(ctx context.Context, c *gophercloud.ServiceClient, subnetPoolID string, opts PrefixesOpsOptsBuilder) (r PrefixesOpsResult) {
+	b, err := opts.ToSubnetPoolPrefixesOpsMap()
+	if err != nil {
+		r.Err = err
+		return
+	}
+	resp, err := c.Put(ctx, addPrefixesURL(c, subnetPoolID), b, &r.Body, &gophercloud.RequestOpts{
+		OkCodes: []int{200},
+	})
+	_, r.Header, r.Err = gophercloud.ParseResponse(resp, err)
+	return
+}
+
+// RemovePrefixes accepts a PrefixesOpsOpts and removes prefixes for
+// an existing subnet.
+func RemovePrefixes(ctx context.Context, c *gophercloud.ServiceClient, subnetPoolID string, opts PrefixesOpsOptsBuilder) (r PrefixesOpsResult) {
+	b, err := opts.ToSubnetPoolPrefixesOpsMap()
+	if err != nil {
+		r.Err = err
+		return
+	}
+	resp, err := c.Put(ctx, removePrefixesURL(c, subnetPoolID), b, &r.Body, &gophercloud.RequestOpts{
+		OkCodes: []int{200},
 	})
 	_, r.Header, r.Err = gophercloud.ParseResponse(resp, err)
 	return

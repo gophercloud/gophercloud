@@ -2,6 +2,7 @@ package testing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -27,6 +28,105 @@ func TestAuthenticatedHeaders(t *testing.T) {
 	expected := map[string]string{"X-Auth-Token": "1234"}
 	actual := p.AuthenticatedHeaders()
 	th.CheckDeepEquals(t, expected, actual)
+}
+
+func TestConcurrentReauthenticateHonorsContext(t *testing.T) {
+	p := new(gophercloud.ProviderClient)
+	p.UseTokenLock()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
+	p.ReauthFunc = func(context.Context) error {
+		close(started)
+		<-release
+		return nil
+	}
+
+	first := make(chan error, 1)
+	go func() {
+		first <- p.Reauthenticate(context.Background(), "")
+	}()
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	second := make(chan error, 1)
+	go func() {
+		second <- p.Reauthenticate(ctx, "")
+	}()
+
+	select {
+	case err := <-second:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected context deadline exceeded, got %v", err)
+		}
+	case <-time.After(250 * time.Millisecond):
+		releaseOnce.Do(func() { close(release) })
+		<-first
+		<-second
+		t.Fatal("concurrent reauthentication ignored context cancellation")
+	}
+
+	select {
+	case err := <-first:
+		t.Fatalf("canceled waiter disrupted active reauthentication: %v", err)
+	default:
+	}
+
+	releaseOnce.Do(func() { close(release) })
+	if err := <-first; err != nil {
+		t.Fatalf("active reauthentication failed: %v", err)
+	}
+}
+
+func TestRequestWaitingForReauthenticationHonorsContext(t *testing.T) {
+	p := new(gophercloud.ProviderClient)
+	p.UseTokenLock()
+	p.SetToken("old-token")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	defer releaseOnce.Do(func() { close(release) })
+	p.ReauthFunc = func(context.Context) error {
+		close(started)
+		<-release
+		p.SetToken("new-token")
+		return nil
+	}
+
+	first := make(chan error, 1)
+	go func() {
+		first <- p.Reauthenticate(context.Background(), "")
+	}()
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	request := make(chan error, 1)
+	go func() {
+		_, err := p.Request(ctx, http.MethodGet, "http://127.0.0.1:1", new(gophercloud.RequestOpts))
+		request <- err
+	}()
+
+	select {
+	case err := <-request:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected context deadline exceeded, got %v", err)
+		}
+	case <-time.After(250 * time.Millisecond):
+		releaseOnce.Do(func() { close(release) })
+		<-first
+		<-request
+		t.Fatal("request ignored context while waiting for reauthentication")
+	}
+
+	releaseOnce.Do(func() { close(release) })
+	if err := <-first; err != nil {
+		t.Fatalf("active reauthentication failed: %v", err)
+	}
 }
 
 func TestUserAgent(t *testing.T) {
@@ -67,15 +167,15 @@ func TestConcurrentReauth(t *testing.T) {
 	p := new(gophercloud.ProviderClient)
 	p.UseTokenLock()
 	p.SetToken(prereauthTok)
+	throwaway := *p
+	throwaway.SetThrowaway(true)
 	p.ReauthFunc = func(_ context.Context) error {
-		p.SetThrowaway(true)
 		time.Sleep(1 * time.Second)
-		p.AuthenticatedHeaders()
+		throwaway.AuthenticatedHeaders()
 		info.mut.Lock()
 		info.numreauths++
 		info.mut.Unlock()
-		p.TokenID = postreauthTok
-		p.SetThrowaway(false)
+		p.SetToken(postreauthTok)
 		return nil
 	}
 
@@ -83,7 +183,9 @@ func TestConcurrentReauth(t *testing.T) {
 	defer fakeServer.Teardown()
 
 	fakeServer.Mux.HandleFunc("/route", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Auth-Token") != postreauthTok {
+		token := r.Header.Get("X-Auth-Token")
+		if token != postreauthTok {
+			th.CheckEquals(t, prereauthTok, token)
 			w.WriteHeader(http.StatusUnauthorized)
 			info.mut.Lock()
 			info.failedAuths++
@@ -105,9 +207,6 @@ func TestConcurrentReauth(t *testing.T) {
 	wg := new(sync.WaitGroup)
 	reqopts := new(gophercloud.RequestOpts)
 	reqopts.KeepResponseBody = true
-	reqopts.MoreHeaders = map[string]string{
-		"X-Auth-Token": prereauthTok,
-	}
 
 	for i := 0; i < numconc; i++ {
 		wg.Add(1)
@@ -237,6 +336,8 @@ func TestRequestThatCameDuringReauthWaitsUntilItIsCompleted(t *testing.T) {
 	p := new(gophercloud.ProviderClient)
 	p.UseTokenLock()
 	p.SetToken(prereauthTok)
+	throwaway := *p
+	throwaway.SetThrowaway(true)
 	p.ReauthFunc = func(_ context.Context) error {
 		info.mut.RLock()
 		if info.numreauths == 0 {
@@ -246,13 +347,11 @@ func TestRequestThatCameDuringReauthWaitsUntilItIsCompleted(t *testing.T) {
 		} else {
 			info.mut.RUnlock()
 		}
-		p.SetThrowaway(true)
-		p.AuthenticatedHeaders()
+		throwaway.AuthenticatedHeaders()
 		info.mut.Lock()
 		info.numreauths++
 		info.mut.Unlock()
-		p.TokenID = postreauthTok
-		p.SetThrowaway(false)
+		p.SetToken(postreauthTok)
 		return nil
 	}
 
@@ -260,7 +359,9 @@ func TestRequestThatCameDuringReauthWaitsUntilItIsCompleted(t *testing.T) {
 	defer fakeServer.Teardown()
 
 	fakeServer.Mux.HandleFunc("/route", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Auth-Token") != postreauthTok {
+		token := r.Header.Get("X-Auth-Token")
+		if token != postreauthTok {
+			th.CheckEquals(t, prereauthTok, token)
 			info.mut.Lock()
 			info.failedAuths++
 			info.mut.Unlock()
@@ -282,9 +383,6 @@ func TestRequestThatCameDuringReauthWaitsUntilItIsCompleted(t *testing.T) {
 	wg := new(sync.WaitGroup)
 	reqopts := new(gophercloud.RequestOpts)
 	reqopts.KeepResponseBody = true
-	reqopts.MoreHeaders = map[string]string{
-		"X-Auth-Token": prereauthTok,
-	}
 
 	for i := 0; i < numconc; i++ {
 		wg.Add(1)
@@ -367,6 +465,166 @@ func TestRequestReauthsAtMostOnce(t *testing.T) {
 	expectedErrorRx := regexp.MustCompile(`^Successfully re-authenticated, but got error executing request: Expected HTTP response code \[200\] when accessing \[GET http://[^/]*//route\], but got 401 instead: unauthorized$`)
 	if !expectedErrorRx.MatchString(err.Error()) {
 		t.Errorf("expected error that looks like %q, but got %q", expectedErrorRx.String(), err.Error())
+	}
+}
+
+// fakeAuthResult is a minimal gophercloud.AuthResult with a known token
+// expiration time.
+type fakeAuthResult struct {
+	tokenID string
+	expiry  time.Time
+}
+
+func (r *fakeAuthResult) ExtractTokenID() (string, error) { return r.tokenID, nil }
+func (r *fakeAuthResult) TokenExpiry() time.Time          { return r.expiry }
+
+// doRequestWithTokenCapture performs a GET against the fake server and returns
+// the X-Auth-Token the server saw.
+func doRequestWithTokenCapture(p *gophercloud.ProviderClient, fakeServer th.FakeServer, gotToken *string) error {
+	fakeServer.Mux.HandleFunc("/route", func(w http.ResponseWriter, r *http.Request) {
+		*gotToken = r.Header.Get("X-Auth-Token")
+		w.WriteHeader(http.StatusOK)
+	})
+	_, err := p.Request(context.TODO(), "GET", fakeServer.Endpoint()+"/route", &gophercloud.RequestOpts{})
+	return err
+}
+
+func TestRequestReauthsBeforeTokenExpiration(t *testing.T) {
+	var reauthCounter int
+	var reauthCounterMutex sync.Mutex
+
+	p := new(gophercloud.ProviderClient)
+	p.UseTokenLock()
+	p.ReauthBeforeTokenExpiration = time.Hour
+	if err := p.SetTokenAndAuthResult(&fakeAuthResult{tokenID: client.TokenID, expiry: time.Now().Add(10 * time.Second)}); err != nil {
+		t.Fatalf("failed to set token: %v", err)
+	}
+	p.ReauthFunc = func(_ context.Context) error {
+		reauthCounterMutex.Lock()
+		reauthCounter++
+		reauthCounterMutex.Unlock()
+		return p.SetTokenAndAuthResult(&fakeAuthResult{tokenID: "new-token", expiry: time.Now().Add(24 * time.Hour)})
+	}
+
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	var gotToken string
+	if err := doRequestWithTokenCapture(p, fakeServer, &gotToken); err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	if reauthCounter != 1 {
+		t.Errorf("expected 1 proactive reauthentication, got %d", reauthCounter)
+	}
+	if gotToken != "new-token" {
+		t.Errorf("expected request to carry the refreshed token %q, got %q", "new-token", gotToken)
+	}
+}
+
+func TestRequestDoesNotReauthBeforeTokenExpiration(t *testing.T) {
+	var reauthCounter int
+	var reauthCounterMutex sync.Mutex
+
+	p := new(gophercloud.ProviderClient)
+	p.UseTokenLock()
+	p.ReauthBeforeTokenExpiration = time.Hour
+	if err := p.SetTokenAndAuthResult(&fakeAuthResult{tokenID: client.TokenID, expiry: time.Now().Add(24 * time.Hour)}); err != nil {
+		t.Fatalf("failed to set token: %v", err)
+	}
+	p.ReauthFunc = func(_ context.Context) error {
+		reauthCounterMutex.Lock()
+		reauthCounter++
+		reauthCounterMutex.Unlock()
+		return nil
+	}
+
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	var gotToken string
+	if err := doRequestWithTokenCapture(p, fakeServer, &gotToken); err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	if reauthCounter != 0 {
+		t.Errorf("expected no proactive reauthentication, got %d", reauthCounter)
+	}
+	if gotToken != client.TokenID {
+		t.Errorf("expected request to carry the original token %q, got %q", client.TokenID, gotToken)
+	}
+}
+
+func TestRequestFallsBackToCurrentTokenWhenProactiveReauthFails(t *testing.T) {
+	p := new(gophercloud.ProviderClient)
+	p.UseTokenLock()
+	p.ReauthBeforeTokenExpiration = time.Hour
+	if err := p.SetTokenAndAuthResult(&fakeAuthResult{tokenID: client.TokenID, expiry: time.Now().Add(10 * time.Second)}); err != nil {
+		t.Fatalf("failed to set token: %v", err)
+	}
+	p.ReauthFunc = func(_ context.Context) error {
+		return errors.New("keystone unavailable")
+	}
+
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	var gotToken string
+	if err := doRequestWithTokenCapture(p, fakeServer, &gotToken); err != nil {
+		t.Fatalf("request should have proceeded with the current token, got error: %v", err)
+	}
+	if gotToken != client.TokenID {
+		t.Errorf("expected request to carry the current token %q, got %q", client.TokenID, gotToken)
+	}
+}
+
+func TestRequestDoesNotReauthBeforeTokenExpirationByDefault(t *testing.T) {
+	var reauthCounter int
+	var reauthCounterMutex sync.Mutex
+
+	p := new(gophercloud.ProviderClient)
+	p.UseTokenLock()
+	// ReauthBeforeTokenExpiration is left at its zero value: proactive
+	// reauthentication is disabled by default.
+	if err := p.SetTokenAndAuthResult(&fakeAuthResult{tokenID: client.TokenID, expiry: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatalf("failed to set token: %v", err)
+	}
+	p.ReauthFunc = func(_ context.Context) error {
+		reauthCounterMutex.Lock()
+		reauthCounter++
+		reauthCounterMutex.Unlock()
+		return nil
+	}
+
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	var gotToken string
+	if err := doRequestWithTokenCapture(p, fakeServer, &gotToken); err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	if reauthCounter != 0 {
+		t.Errorf("expected no proactive reauthentication by default, got %d", reauthCounter)
+	}
+	if gotToken != client.TokenID {
+		t.Errorf("expected request to carry the original token %q, got %q", client.TokenID, gotToken)
+	}
+}
+
+func TestRequestDoesNotReauthBeforeTokenExpirationWithoutReauthFunc(t *testing.T) {
+	p := new(gophercloud.ProviderClient)
+	p.UseTokenLock()
+	if err := p.SetTokenAndAuthResult(&fakeAuthResult{tokenID: client.TokenID, expiry: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatalf("failed to set token: %v", err)
+	}
+
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	var gotToken string
+	if err := doRequestWithTokenCapture(p, fakeServer, &gotToken); err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	if gotToken != client.TokenID {
+		t.Errorf("expected request to carry the original token %q, got %q", client.TokenID, gotToken)
 	}
 }
 

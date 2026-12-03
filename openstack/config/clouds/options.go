@@ -2,31 +2,18 @@ package clouds
 
 import (
 	"io"
-
-	"github.com/gophercloud/gophercloud/v2"
 )
 
 type cloudOpts struct {
-	cloudName        string
-	locations        []string
-	cloudsyamlReader io.Reader
-	secureyamlReader io.Reader
+	cloudName           string
+	locations           map[cloudsType][]string
+	locationsOverridden map[cloudsType]bool
+	secureAsideLocation string
+	readers             map[cloudsType]io.Reader
+	readersOverridden   map[cloudsType]bool
 
-	applicationCredentialID     string
-	applicationCredentialName   string
-	applicationCredentialSecret string
-	authURL                     string
-	domainID                    string
-	domainName                  string
-	endpointType                string
-	password                    string
-	projectID                   string
-	projectName                 string
-	region                      string
-	scope                       *gophercloud.AuthScope
-	token                       string
-	userID                      string
-	username                    string
+	endpointType string
+	region       string
 
 	caCertPath     string
 	clientCertPath string
@@ -49,7 +36,27 @@ func WithCloudName(osCloud string) ParseOption {
 // a file path pointing to a possible `clouds.yaml`.
 func WithLocations(locations ...string) ParseOption {
 	return func(co *cloudOpts) {
-		co.locations = locations
+		co.locations[cloudsDefault] = locations
+		co.locationsOverridden[cloudsDefault] = true
+	}
+}
+
+// WithSecureLocations is a functional option that sets the search locations for
+// secure.yaml file. Each location is a file path to a possible `secure.yaml`
+func WithSecureLocations(locations ...string) ParseOption {
+	return func(co *cloudOpts) {
+		co.locations[secure] = locations
+		co.locationsOverridden[secure] = true
+	}
+}
+
+// WithPublicLocations is a functional option that sets the search location for
+// the clouds-public.yaml. Each location is a file path pointing to a possible
+// `clouds-public.yaml`
+func WithPublicLocations(locations ...string) ParseOption {
+	return func(co *cloudOpts) {
+		co.locations[public] = locations
+		co.locationsOverridden[public] = true
 	}
 }
 
@@ -59,52 +66,27 @@ func WithLocations(locations ...string) ParseOption {
 // use in conjunction with WithSecureYAML.
 func WithCloudsYAML(clouds io.Reader) ParseOption {
 	return func(co *cloudOpts) {
-		co.cloudsyamlReader = clouds
+		co.readers[cloudsDefault] = clouds
+		co.readersOverridden[cloudsDefault] = true
 	}
 }
 
 // WithSecureYAML is a functional option that lets you pass a secure.yaml file
 // as an io.Reader interface, to complement the clouds.yaml that is either
 // fetched from the filesystem, or passed with WithCloudsYAML.
-func WithSecureYAML(secure io.Reader) ParseOption {
+func WithSecureYAML(clouds io.Reader) ParseOption {
 	return func(co *cloudOpts) {
-		co.secureyamlReader = secure
+		co.readers[secure] = clouds
+		co.readersOverridden[secure] = true
 	}
 }
 
-func WithApplicationCredentialID(applicationCredentialID string) ParseOption {
+// WithCloudsPublicYAML is a functional option that lets you pass
+// clouds-public.yaml file as an io.Reader interface
+func WithCloudsPublicYAML(clouds io.Reader) ParseOption {
 	return func(co *cloudOpts) {
-		co.applicationCredentialID = applicationCredentialID
-	}
-}
-
-func WithApplicationCredentialName(applicationCredentialName string) ParseOption {
-	return func(co *cloudOpts) {
-		co.applicationCredentialName = applicationCredentialName
-	}
-}
-
-func WithApplicationCredentialSecret(applicationCredentialSecret string) ParseOption {
-	return func(co *cloudOpts) {
-		co.applicationCredentialSecret = applicationCredentialSecret
-	}
-}
-
-func WithIdentityEndpoint(authURL string) ParseOption {
-	return func(co *cloudOpts) {
-		co.authURL = authURL
-	}
-}
-
-func WithDomainID(domainID string) ParseOption {
-	return func(co *cloudOpts) {
-		co.domainID = domainID
-	}
-}
-
-func WithDomainName(domainName string) ParseOption {
-	return func(co *cloudOpts) {
-		co.domainName = domainName
+		co.readers[public] = clouds
+		co.readersOverridden[public] = true
 	}
 }
 
@@ -116,53 +98,11 @@ func WithEndpointType(endpointType string) ParseOption {
 	}
 }
 
-func WithPassword(password string) ParseOption {
-	return func(co *cloudOpts) {
-		co.password = password
-	}
-}
-
-func WithProjectID(projectID string) ParseOption {
-	return func(co *cloudOpts) {
-		co.projectID = projectID
-	}
-}
-
-func WithProjectName(projectName string) ParseOption {
-	return func(co *cloudOpts) {
-		co.projectName = projectName
-	}
-}
-
 // WithRegion allows to override the region set in clouds.yaml or in the
 // environment variable `OS_REGION_NAME`
 func WithRegion(region string) ParseOption {
 	return func(co *cloudOpts) {
 		co.region = region
-	}
-}
-
-func WithScope(scope *gophercloud.AuthScope) ParseOption {
-	return func(co *cloudOpts) {
-		co.scope = scope
-	}
-}
-
-func WithToken(token string) ParseOption {
-	return func(co *cloudOpts) {
-		co.token = token
-	}
-}
-
-func WithUserID(userID string) ParseOption {
-	return func(co *cloudOpts) {
-		co.userID = userID
-	}
-}
-
-func WithUsername(username string) ParseOption {
-	return func(co *cloudOpts) {
-		co.username = username
 	}
 }
 

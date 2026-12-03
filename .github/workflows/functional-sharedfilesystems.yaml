@@ -15,22 +15,22 @@ jobs:
           - name: "master"
             openstack_version: "master"
             ubuntu_version: "24.04"
+          - name: "hibiscus"
+            openstack_version: "stable/2026.2"
+            ubuntu_version: "24.04"
           - name: "gazpacho"
             openstack_version: "stable/2026.1"
-            ubuntu_version: "24.04"
-          - name: "epoxy"
-            openstack_version: "stable/2025.1"
             ubuntu_version: "24.04"
     runs-on: ubuntu-${{ matrix.ubuntu_version }}
     name: Manila on OpenStack ${{ matrix.name }}
     steps:
       - name: Checkout Gophercloud
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Check changed files
-        uses: ./.github/actions/file-filter
+        uses: $/.github/actions/file-filter
         id: changed-files
         with:
           patterns: |
@@ -42,6 +42,8 @@ jobs:
             openstack/utils/choose_version.go
             openstack/utils/discovery.go
             **sharedfilesystems**
+            openstack/compute/v2/shareattach/**
+            internal/acceptance/openstack/compute/v2/compute.go
             .github/workflows/functional-sharedfilesystems.yaml
 
       - name: Skip tests for unrelated changed-files
@@ -50,9 +52,13 @@ jobs:
           echo "No relevant files changed - skipping tests for ${{ matrix.name }}"
           echo "TESTS_SKIPPED=true" >> $GITHUB_ENV
 
+      - name: Install virtiofsd
+        if: ${{ fromJSON(steps.changed-files.outputs.matches) }}
+        run: sudo apt-get update && sudo apt-get install -y virtiofsd
+
       - name: Deploy devstack
         if: ${{ fromJSON(steps.changed-files.outputs.matches) }}
-        uses: gophercloud/devstack-action@60ca1042045c0c9e3e001c64575d381654ffcba1 # v0.19
+        uses: gophercloud/devstack-action@fc61cc16ba19c4224a70b0b4d7e3e4907fac51e7 # v0.20
         with:
           branch: ${{ matrix.openstack_version }}
           conf_overrides: |
@@ -72,12 +78,21 @@ jobs:
             MANILA_CONFIGURE_DEFAULT_TYPES=True
             MANILA_INSTALL_TEMPEST_PLUGIN_SYSTEMWIDE=false
 
+            [[post-config|\$NOVA_CONF]]
+            [DEFAULT]
+            ram_allocation_ratio = 1.0
+            reserved_host_memory_mb = 0
+
+            [libvirt]
+            file_backed_memory = 4096
+            mem_stats_period_s = 0
+
             ${{ matrix.devstack_conf_overrides }}
           enabled_services: "openstack-cli-server"
 
       - name: Checkout go
         if: ${{ fromJSON(steps.changed-files.outputs.matches) }}
-        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
           cache: true
@@ -98,7 +113,7 @@ jobs:
 
       - name: Upload logs artifacts on failure
         if: ${{ failure() && fromJSON(steps.changed-files.outputs.matches) }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: functional-sharedfilesystems-${{ matrix.name }}-${{ github.run_id }}
           path: /tmp/devstack-logs/*

@@ -2,6 +2,7 @@ package testing
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"testing"
 
@@ -413,6 +414,20 @@ func TestNodeChangeProvisionStateService(t *testing.T) {
 	th.AssertNoErr(t, err)
 }
 
+func TestNodeChangeProvisionStateServiceWithRunbook(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+	HandleNodeChangeProvisionStateServiceWithRunbook(t, fakeServer)
+
+	c := client.ServiceClient(fakeServer)
+	err := nodes.ChangeProvisionState(context.TODO(), c, "1234asdf", nodes.ProvisionStateOpts{
+		Target:  nodes.TargetService,
+		Runbook: "CUSTOM_AWESOME",
+	}).ExtractErr()
+
+	th.AssertNoErr(t, err)
+}
+
 func TestChangePowerState(t *testing.T) {
 	fakeServer := th.SetupHTTP()
 	defer fakeServer.Teardown()
@@ -608,6 +623,28 @@ func TestListDetailBIOSSettings(t *testing.T) {
 	th.CheckDeepEquals(t, NodeDetailBIOSSettings, actual)
 }
 
+func TestListDetailBIOSSettingsInt64MaxBound(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+	HandleListDetailBIOSSettingsInt64BoundSuccessfully(t, fakeServer)
+
+	opts := nodes.ListBIOSSettingsOpts{
+		Detail: true,
+	}
+
+	c := client.ServiceClient(fakeServer)
+	actual, err := nodes.ListBIOSSettings(context.TODO(), c, "1234asdf", opts).Extract()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, 1, len(actual))
+	th.AssertEquals(t, "CoreDisableMask_0_0", actual[0].Name)
+	th.AssertEquals(t, "0", actual[0].Value)
+	th.AssertEquals(t, "Integer", actual[0].AttributeType)
+	if actual[0].UpperBound == nil {
+		t.Fatal("expected upper_bound to be set")
+	}
+	th.AssertEquals(t, math.MaxInt, *actual[0].UpperBound)
+}
+
 func TestGetBIOSSetting(t *testing.T) {
 	fakeServer := th.SetupHTTP()
 	defer fakeServer.Teardown()
@@ -639,6 +676,50 @@ func TestGetVendorPassthruMethods(t *testing.T) {
 	actual, err := nodes.GetVendorPassthruMethods(context.TODO(), c, "1234asdf").Extract()
 	th.AssertNoErr(t, err)
 	th.CheckDeepEquals(t, NodeVendorPassthruMethods, *actual)
+}
+
+func TestListVendorPassthruMethods(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+	HandleGetVendorPassthruMethodsSuccessfully(t, fakeServer)
+
+	c := client.ServiceClient(fakeServer)
+	actual, err := nodes.ListVendorPassthruMethods(context.TODO(), c, "1234asdf").Extract()
+	th.AssertNoErr(t, err)
+	th.CheckDeepEquals(t, []string{"POST"}, actual["create_subscription"].HTTPMethods)
+	th.AssertEquals(t, true, actual["create_subscription"].RequireExclusiveLock)
+}
+
+func TestCallVendorPassthru(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+	HandleCallNodeVendorPassthruSuccessfully(t, fakeServer)
+
+	c := client.ServiceClient(fakeServer)
+	actual, err := nodes.CallVendorPassthru(context.TODO(), c, "1234asdf", http.MethodPost, nodes.VendorPassthruCallOpts{
+		Method: "reset_bmc",
+		Body: map[string]any{
+			"force": true,
+		},
+	}).Extract()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, "ok", actual["result"])
+}
+
+func TestCallAsyncVendorPassthru(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+	HandleCallAsyncNodeVendorPassthruSuccessfully(t, fakeServer)
+
+	c := client.ServiceClient(fakeServer)
+	result := nodes.CallVendorPassthru(context.TODO(), c, "1234asdf", http.MethodPost, nodes.VendorPassthruCallOpts{
+		Method: "async_reset",
+		Body: map[string]any{
+			"force": true,
+		},
+	})
+	th.AssertNoErr(t, result.Err)
+	th.AssertEquals(t, http.StatusAccepted, result.StatusCode)
 }
 
 func TestGetAllSubscriptions(t *testing.T) {

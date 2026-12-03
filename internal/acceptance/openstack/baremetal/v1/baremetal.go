@@ -2,6 +2,9 @@ package v1
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +14,8 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/baremetal/v1/nodes"
 	"github.com/gophercloud/gophercloud/v2/openstack/baremetal/v1/portgroups"
 	"github.com/gophercloud/gophercloud/v2/openstack/baremetal/v1/ports"
+	"github.com/gophercloud/gophercloud/v2/openstack/baremetal/v1/runbooks"
+	"github.com/gophercloud/gophercloud/v2/pagination"
 	th "github.com/gophercloud/gophercloud/v2/testhelper"
 )
 
@@ -90,6 +95,24 @@ func DeleteAllocation(t *testing.T, client *gophercloud.ServiceClient, allocatio
 	}
 
 	t.Logf("Deleted allocation: %s", allocation.UUID)
+}
+
+// WaitForAllocationState waits until an allocation reaches the requested state.
+func WaitForAllocationState(ctx context.Context, client *gophercloud.ServiceClient, id string, state string) error {
+	return gophercloud.WaitFor(ctx, func(ctx context.Context) (bool, error) {
+		current, err := allocations.Get(ctx, client, id).Extract()
+		if err != nil {
+			return false, err
+		}
+		if current.State == state {
+			return true, nil
+		}
+		if current.State == string(allocations.Error) {
+			return false, fmt.Errorf("allocation %s entered error state: %s", id, current.LastError)
+		}
+
+		return false, nil
+	})
 }
 
 // CreatePortGroup creates an allocation
@@ -243,4 +266,99 @@ func DeletePort(t *testing.T, client *gophercloud.ServiceClient, port *ports.Por
 
 	t.Logf("Deleted port: %s", port.UUID)
 
+}
+
+// CreateRunbook creates a runbook with a random trait-style name, which
+// every microversion from 1.92 accepts.
+func CreateRunbook(t *testing.T, client *gophercloud.ServiceClient) (*runbooks.Runbook, error) {
+	name := strings.ToUpper(tools.RandomString("CUSTOM_ACPTTEST_", 8))
+	t.Logf("Attempting to create bare metal runbook: %s", name)
+
+	runbook, err := runbooks.Create(context.TODO(), client, runbooks.CreateOpts{
+		Name:  name,
+		Extra: map[string]any{"purpose": "acceptance"},
+		Steps: []runbooks.Step{
+			{
+				Interface: nodes.InterfaceBIOS,
+				Step:      "apply_configuration",
+				Args:      map[string]any{"settings": []any{}},
+				Order:     0,
+			},
+		},
+	}).Extract()
+	if err != nil {
+		return runbook, err
+	}
+
+	th.AssertEquals(t, name, runbook.Name)
+	th.AssertEquals(t, 1, len(runbook.Steps))
+	th.AssertEquals(t, "apply_configuration", runbook.Steps[0].Step)
+
+	return runbook, nil
+}
+
+// DeleteRunbook deletes a runbook and fails the test if it cannot.
+func DeleteRunbook(t *testing.T, client *gophercloud.ServiceClient, runbook *runbooks.Runbook) {
+	err := runbooks.Delete(context.TODO(), client, runbook.UUID).ExtractErr()
+	if err != nil {
+		t.Fatalf("Unable to delete runbook %s: %s", runbook.UUID, err)
+	}
+
+	t.Logf("Deleted runbook: %s", runbook.UUID)
+}
+
+// CheckPagination lists a resource with a page size of one and checks that
+// EachPage and AllPages follow every "next" link. list returns a new pager for
+// the given page size, where 0 means the server default. ids returns the UUIDs
+// on a page. created holds the UUIDs of the resources the test made.
+func CheckPagination(t *testing.T, list func(limit int) pagination.Pager, ids func(pagination.Page) ([]string, error), created []string) {
+	ctx := context.TODO()
+
+	// The default page size is 1000, so a single request returns the whole
+	// collection without relying on the "next" link.
+	page, err := list(0).AllPages(ctx)
+	th.AssertNoErr(t, err)
+	expected, err := ids(page)
+	th.AssertNoErr(t, err)
+	slices.Sort(expected)
+	for _, id := range created {
+		if !slices.Contains(expected, id) {
+			t.Fatalf("Created resource %s is missing from the unpaginated list", id)
+		}
+	}
+	if len(expected) < len(created) {
+		t.Fatalf("Expected at least %d resources, got %d", len(created), len(expected))
+	}
+
+	t.Run("EachPage", func(t *testing.T) {
+		var actual []string
+		pages := 0
+		err := list(1).EachPage(ctx, func(_ context.Context, page pagination.Page) (bool, error) {
+			pageIDs, err := ids(page)
+			if err != nil {
+				return false, err
+			}
+			pages++
+			th.CheckEquals(t, 1, len(pageIDs))
+			actual = append(actual, pageIDs...)
+			if pages > len(expected) {
+				return false, fmt.Errorf("got more than %d pages", len(expected))
+			}
+			return true, nil
+		})
+		th.AssertNoErr(t, err)
+		slices.Sort(actual)
+		t.Logf("EachPage visited %d pages", pages)
+		th.CheckEquals(t, len(expected), pages)
+		th.CheckDeepEquals(t, expected, actual)
+	})
+
+	t.Run("AllPages", func(t *testing.T) {
+		page, err := list(1).AllPages(ctx)
+		th.AssertNoErr(t, err)
+		actual, err := ids(page)
+		th.AssertNoErr(t, err)
+		slices.Sort(actual)
+		th.CheckDeepEquals(t, expected, actual)
+	})
 }

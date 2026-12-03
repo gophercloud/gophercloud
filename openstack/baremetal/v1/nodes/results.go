@@ -78,6 +78,20 @@ func (r VendorPassthruMethodsResult) Extract() (*VendorPassthruMethods, error) {
 	return &s, err
 }
 
+// Extract interprets a ListVendorPassthruMethodsResult as generic vendor passthru method metadata.
+func (r ListVendorPassthruMethodsResult) Extract() (map[string]VendorPassthruMethod, error) {
+	var s map[string]VendorPassthruMethod
+	err := r.ExtractInto(&s)
+	return s, err
+}
+
+// Extract interprets a CallVendorPassthruResult as an arbitrary JSON object.
+func (r CallVendorPassthruResult) Extract() (map[string]any, error) {
+	var s map[string]any
+	err := r.ExtractInto(&s)
+	return s, err
+}
+
 func (r GetAllSubscriptionsVendorPassthruResult) Extract() (*GetAllSubscriptionsVendorPassthru, error) {
 	var s GetAllSubscriptionsVendorPassthru
 	err := r.ExtractInto(&s)
@@ -343,17 +357,14 @@ func (r NodePage) IsEmpty() (bool, error) {
 	return len(s) == 0, err
 }
 
-// NextPageURL uses the response's embedded link reference to navigate to the
-// next page of results.
+// NextPageURL returns the URL of the next page, which Ironic returns as the
+// top-level "next" field when more results are available.
 func (r NodePage) NextPageURL(endpointURL string) (string, error) {
 	var s struct {
-		Links []gophercloud.Link `json:"nodes_links"`
+		Next string `json:"next"`
 	}
 	err := r.ExtractInto(&s)
-	if err != nil {
-		return "", err
-	}
-	return gophercloud.ExtractNextURL(s.Links)
+	return s.Next, err
 }
 
 // ExtractNodes interprets the results of a single page from a List() call,
@@ -541,6 +552,14 @@ type VendorPassthruMethods struct {
 	GetAllSubscriptions GetAllSubscriptionsMethod `json:"get_all_subscriptions,omitempty"`
 }
 
+type VendorPassthruMethod struct {
+	HTTPMethods          []string `json:"http_methods"`
+	Async                bool     `json:"async"`
+	Description          string   `json:"description"`
+	Attach               bool     `json:"attach"`
+	RequireExclusiveLock bool     `json:"require_exclusive_lock"`
+}
+
 // Below you can find all vendor passthru methods structs
 
 type CreateSubscriptionMethod struct {
@@ -596,6 +615,16 @@ type SubscriptionVendorPassthru struct {
 	Protocol    string   `json:"Protocol"`
 }
 
+// ListVendorPassthruMethodsResult is the response from a ListVendorPassthruMethods operation.
+type ListVendorPassthruMethodsResult struct {
+	gophercloud.Result
+}
+
+// CallVendorPassthruResult is the response from a CallVendorPassthru operation.
+type CallVendorPassthruResult struct {
+	gophercloud.Result
+}
+
 // SetMaintenanceResult is the response from a SetMaintenance operation. Call its ExtractErr
 // method to determine if the call succeeded or failed.
 type SetMaintenanceResult struct {
@@ -625,6 +654,7 @@ func (pd PluginData) AsStandardData() (result inventory.StandardPluginData, err 
 // AsInspectorData interprets plugin data as coming from ironic-inspector.
 func (pd PluginData) AsInspectorData() (result introspection.Data, err error) {
 	err = json.Unmarshal(pd.RawMessage, &result)
+	result.Inventory.Compat()
 	return
 }
 
@@ -673,6 +703,7 @@ type InventoryResult struct {
 func (r InventoryResult) Extract() (*InventoryData, error) {
 	var data InventoryData
 	err := r.ExtractInto(&data)
+	data.Inventory.Compat()
 	return &data, err
 }
 
@@ -696,6 +727,12 @@ type FirmwareComponent struct {
 	CurrentVersion string `json:"current_version"`
 	// The last firmware version updated for the component.
 	LastVersionFlashed string `json:"last_version_flashed,omitempty"`
+	// The vendor of the firmware component.
+	Vendor *string `json:"vendor,omitempty"`
+	// The model of the firmware component.
+	Model *string `json:"model,omitempty"`
+	// The serial number of the firmware component.
+	SerialNumber *string `json:"serial_number,omitempty"`
 }
 
 // Extract interprets a ListFirmwareResult as an array of FirmwareComponent structs, if possible.
