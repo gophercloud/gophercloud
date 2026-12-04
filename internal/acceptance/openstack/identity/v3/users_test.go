@@ -6,8 +6,11 @@ import (
 	"context"
 	"testing"
 
+	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/clients"
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/tools"
+	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/domains"
+	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/federation"
 	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/groups"
 	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/projects"
 	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/users"
@@ -173,6 +176,114 @@ func TestUserCRUD(t *testing.T) {
 	th.AssertEquals(t, newUser.Description, description)
 	th.AssertEquals(t, newUser.Enabled, iFalse)
 	th.AssertEquals(t, "DDOS", newUser.Extra["disabled_reason"])
+}
+
+func TestUserFederatedCRUD(t *testing.T) {
+	clients.RequireAdmin(t)
+
+	identityProviderID := tools.RandomString("TESTIDP-", 8)
+	mappingID := tools.RandomString("TESTMAPPING-", 8)
+	protocolID := tools.RandomString("testprotocol-", 8)
+
+	client, err := clients.NewIdentityV3Client()
+	th.AssertNoErr(t, err)
+
+	mappingOpts := federation.CreateMappingOpts{
+		Rules: []federation.MappingRule{
+			{
+				Local: []federation.RuleLocal{
+					{User: &federation.RuleUser{Name: "{0}"}},
+				},
+				Remote: []federation.RuleRemote{
+					{Type: "UserName"},
+				},
+			},
+		},
+	}
+	_, err = federation.CreateMapping(context.TODO(), client, mappingID, mappingOpts).Extract()
+	th.AssertNoErr(t, err)
+	defer federation.DeleteMapping(context.TODO(), client, mappingID)
+
+	// Use an explicit, disabled domain so it can be cleaned up afterwards;
+	// Keystone does not delete the domain it auto-creates for an identity
+	// provider.
+	domain, err := CreateDomain(t, client, &domains.CreateOpts{Enabled: gophercloud.Disabled})
+	th.AssertNoErr(t, err)
+	defer DeleteDomain(t, client, domain.ID)
+
+	_, err = federation.CreateIdentityProvider(context.TODO(), client, identityProviderID, federation.CreateIdentityProviderOpts{
+		DomainID: domain.ID,
+		Enabled:  gophercloud.Enabled,
+	}).Extract()
+	th.AssertNoErr(t, err)
+	defer federation.DeleteIdentityProvider(context.TODO(), client, identityProviderID)
+
+	_, err = federation.CreateProtocol(context.TODO(), client, identityProviderID, protocolID, federation.CreateProtocolOpts{
+		MappingID: mappingID,
+	}).Extract()
+	th.AssertNoErr(t, err)
+	defer federation.DeleteProtocol(context.TODO(), client, identityProviderID, protocolID)
+
+	createOpts := users.CreateOpts{
+		DomainID: "default",
+		Federated: []users.Federated{
+			{
+				IdPID: identityProviderID,
+				Protocols: []users.FederatedProtocol{
+					{
+						ProtocolID: protocolID,
+						UniqueID:   tools.RandomString("unique-", 8),
+					},
+				},
+			},
+		},
+	}
+
+	user, err := CreateUser(t, client, &createOpts)
+	th.AssertNoErr(t, err)
+	defer DeleteUser(t, client, user.ID)
+
+	tools.PrintResource(t, user)
+
+	th.CheckDeepEquals(t, createOpts.Federated, user.Federated)
+	_, ok := user.Extra["federated"]
+	th.CheckEquals(t, false, ok)
+
+	actual, err := users.Get(context.TODO(), client, user.ID).Extract()
+	th.AssertNoErr(t, err)
+	th.CheckDeepEquals(t, createOpts.Federated, actual.Federated)
+
+	federated := []users.Federated{
+		{
+			IdPID: identityProviderID,
+			Protocols: []users.FederatedProtocol{
+				{
+					ProtocolID: protocolID,
+					UniqueID:   tools.RandomString("updated-unique-", 8),
+				},
+			},
+		},
+	}
+	updated, err := users.Update(context.TODO(), client, user.ID, users.UpdateOpts{
+		Federated: federated,
+	}).Extract()
+	th.AssertNoErr(t, err)
+
+	tools.PrintResource(t, updated)
+
+	th.CheckDeepEquals(t, federated, updated.Federated)
+
+	listOpts := users.ListOpts{
+		IdPID:      identityProviderID,
+		ProtocolID: protocolID,
+		UniqueID:   federated[0].Protocols[0].UniqueID,
+	}
+	allPages, err := users.List(client, listOpts).AllPages(context.TODO())
+	th.AssertNoErr(t, err)
+	allUsers, err := users.ExtractUsers(allPages)
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, 1, len(allUsers))
+	th.CheckEquals(t, user.ID, allUsers[0].ID)
 }
 
 func TestUserChangePassword(t *testing.T) {

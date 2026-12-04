@@ -54,6 +54,29 @@ Example to Update a User
 		panic(err)
 	}
 
+Example to Create a Federated User
+
+	createOpts := users.CreateOpts{
+		Name:     "username",
+		DomainID: "default",
+		Federated: []users.Federated{
+			{
+				IdPID: "efbab5a6acad4d108fec6c63d9609d83",
+				Protocols: []users.FederatedProtocol{
+					{
+						ProtocolID: "mapped",
+						UniqueID:   "username@example.com",
+					},
+				},
+			},
+		},
+	}
+
+	user, err := users.Create(context.TODO(), identityClient, createOpts).Extract()
+	if err != nil {
+		panic(err)
+	}
+
 Example to Change Password of a User
 
 	userID := "0fe36e73809d46aeae6705c39077b1b3"

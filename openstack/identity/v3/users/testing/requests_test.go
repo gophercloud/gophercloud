@@ -101,6 +101,7 @@ func TestCreateUser(t *testing.T) {
 		Enabled:          &iTrue,
 		Password:         "secretsecret",
 		DefaultProjectID: "263fd9",
+		Federated:        ExpectedFederated,
 		Options: map[users.Option]any{
 			users.IgnorePasswordExpiry: true,
 			users.MultiFactorAuthRules: []any{
@@ -147,7 +148,8 @@ func TestUpdateUser(t *testing.T) {
 
 	iFalse := false
 	updateOpts := users.UpdateOpts{
-		Enabled: &iFalse,
+		Enabled:   &iFalse,
+		Federated: ExpectedFederated,
 		Options: map[users.Option]any{
 			users.MultiFactorAuthRules: nil,
 		},
