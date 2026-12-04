@@ -246,8 +246,11 @@ func TestUserFederatedCRUD(t *testing.T) {
 	tools.PrintResource(t, user)
 
 	th.CheckDeepEquals(t, createOpts.Federated, user.Federated)
+
+	// The untyped "federated" key is kept in Extra for backwards
+	// compatibility.
 	_, ok := user.Extra["federated"]
-	th.CheckEquals(t, false, ok)
+	th.CheckEquals(t, true, ok)
 
 	actual, err := users.Get(context.TODO(), client, user.ID).Extract()
 	th.AssertNoErr(t, err)

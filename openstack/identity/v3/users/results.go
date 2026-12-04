@@ -25,6 +25,10 @@ type User struct {
 	Enabled bool `json:"-"`
 
 	// Extra is a collection of miscellaneous key/values.
+	//
+	// For backwards compatibility, Extra also contains the "federated" key
+	// when it is present in the response. This is deprecated and will be
+	// removed in the next major release; use Federated instead.
 	Extra map[string]any `json:"-"`
 
 	// Federated is a list of federated objects (identity provider and
@@ -111,6 +115,13 @@ func (r *User) UnmarshalJSON(b []byte) error {
 		if resultMap, ok := result.(map[string]any); ok {
 			delete(resultMap, "password_expires_at")
 			r.Extra = gophercloud.RemainingKeys(User{}, resultMap)
+
+			// Deprecated: "federated" used to end up in Extra before the
+			// Federated field existed. Keep it there for backwards
+			// compatibility until the next major release.
+			if v, ok := resultMap["federated"]; ok {
+				r.Extra["federated"] = v
+			}
 		}
 	}
 

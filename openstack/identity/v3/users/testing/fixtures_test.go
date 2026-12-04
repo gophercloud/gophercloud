@@ -326,6 +326,20 @@ var ExpectedFederated = []users.Federated{
 	},
 }
 
+// ExpectedFederatedExtra is the untyped form of ExpectedFederated, which is
+// kept in User.Extra for backwards compatibility.
+var ExpectedFederatedExtra = []any{
+	map[string]any{
+		"idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+		"protocols": []any{
+			map[string]any{
+				"protocol_id": "mapped",
+				"unique_id":   "test@example.com",
+			},
+		},
+	},
+}
+
 // SecondUser is the second user in the List request.
 var SecondUserPasswordExpiresAt, _ = time.Parse(gophercloud.RFC3339MilliNoZ, "2016-11-06T15:32:17.000000")
 var SecondUser = users.User{
@@ -339,7 +353,8 @@ var SecondUser = users.User{
 	Name:              "jsmith",
 	PasswordExpiresAt: SecondUserPasswordExpiresAt,
 	Extra: map[string]any{
-		"email": "jsmith@example.com",
+		"email":     "jsmith@example.com",
+		"federated": ExpectedFederatedExtra,
 	},
 	Federated: ExpectedFederated,
 	Options: map[string]any{
@@ -380,6 +395,7 @@ var SecondUserUpdated = users.User{
 	Extra: map[string]any{
 		"email":           "jsmith@example.com",
 		"disabled_reason": "DDOS",
+		"federated":       ExpectedFederatedExtra,
 	},
 	Federated: ExpectedFederated,
 	Options: map[string]any{

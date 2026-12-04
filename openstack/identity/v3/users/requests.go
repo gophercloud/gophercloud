@@ -128,6 +128,8 @@ type CreateOpts struct {
 
 	// Federated is a list of federated objects to associate with the user.
 	// This requires Identity API v3.14 (Ussuri) or later.
+	// If Extra also contains a "federated" key, the value in Extra takes
+	// precedence; setting it through Extra is deprecated.
 	Federated []Federated `json:"federated,omitempty"`
 
 	// Options are defined options in the API to enable certain features.
@@ -199,6 +201,8 @@ type UpdateOpts struct {
 	// user. Keystone ignores an empty list, so federated objects cannot be
 	// removed from a user through this field.
 	// This requires Identity API v3.14 (Ussuri) or later.
+	// If Extra also contains a "federated" key, the value in Extra takes
+	// precedence; setting it through Extra is deprecated.
 	Federated []Federated `json:"federated,omitempty"`
 
 	// Options are defined options in the API to enable certain features.
