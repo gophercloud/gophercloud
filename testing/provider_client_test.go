@@ -64,9 +64,9 @@ func TestConcurrentReauthenticateHonorsContext(t *testing.T) {
 		}
 	case <-time.After(250 * time.Millisecond):
 		releaseOnce.Do(func() { close(release) })
-		<-first
-		<-second
-		t.Fatal("concurrent reauthentication ignored context cancellation")
+		th.CheckNoErr(t, <-first)
+		err := <-second
+		t.Fatalf("concurrent reauthentication ignored context cancellation; returned: %v", err)
 	}
 
 	select {
@@ -118,9 +118,9 @@ func TestRequestWaitingForReauthenticationHonorsContext(t *testing.T) {
 		}
 	case <-time.After(250 * time.Millisecond):
 		releaseOnce.Do(func() { close(release) })
-		<-first
-		<-request
-		t.Fatal("request ignored context while waiting for reauthentication")
+		th.CheckNoErr(t, <-first)
+		err := <-request
+		t.Fatalf("request ignored context while waiting for reauthentication; returned: %v", err)
 	}
 
 	releaseOnce.Do(func() { close(release) })

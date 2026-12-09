@@ -40,7 +40,9 @@ func TestUsageSingleTenant(t *testing.T) {
 
 	err = usage.SingleTenant(client, tenantID, opts).EachPage(context.TODO(), func(_ context.Context, page pagination.Page) (bool, error) {
 		tenantUsage, err := usage.ExtractSingleTenant(page)
-		th.AssertNoErr(t, err)
+		if err != nil {
+			return false, err
+		}
 
 		tools.PrintResource(t, tenantUsage)
 		if tenantUsage.TotalHours == 0 {
@@ -75,7 +77,9 @@ func TestUsageAllTenants(t *testing.T) {
 
 	err = usage.AllTenants(client, opts).EachPage(context.TODO(), func(_ context.Context, page pagination.Page) (bool, error) {
 		allUsage, err := usage.ExtractAllTenants(page)
-		th.AssertNoErr(t, err)
+		if err != nil {
+			return false, err
+		}
 
 		tools.PrintResource(t, allUsage)
 
