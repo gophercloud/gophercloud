@@ -48,7 +48,8 @@ func (fakeServer FakeServer) ServeFile(t *testing.T, baseURL, relPath, contentTy
 func SetupPersistentPortHTTP(t *testing.T, port int) FakeServer {
 	mux := http.NewServeMux()
 	server := httptest.NewUnstartedServer(mux)
-	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	var listenConfig net.ListenConfig
+	l, err := listenConfig.Listen(t.Context(), "tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		t.Fatalf("Failed to listen to 127.0.0.1:%d: %s", port, err)
 	}

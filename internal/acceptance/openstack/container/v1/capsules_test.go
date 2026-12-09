@@ -37,7 +37,7 @@ func TestCapsuleBase(t *testing.T) {
 	th.AssertNoErr(t, err)
 
 	pager := capsules.List(client, nil)
-	err = pager.EachPage(context.TODO(), func(_ context.Context, page pagination.Page) (bool, error) {
+	err = pager.EachPage(context.TODO(), func(ctx context.Context, page pagination.Page) (bool, error) {
 		v, err := capsules.ExtractCapsules(page)
 		th.AssertNoErr(t, err)
 		allCapsules := v.([]capsules.Capsule)
@@ -47,12 +47,12 @@ func TestCapsuleBase(t *testing.T) {
 			if capsuleUUID != capsule.UUID {
 				continue
 			}
-			capsule, err := capsules.Get(context.TODO(), client, capsuleUUID).ExtractBase()
+			capsule, err := capsules.Get(ctx, client, capsuleUUID).ExtractBase()
 
 			th.AssertNoErr(t, err)
 			th.AssertEquals(t, "template", capsule.MetaName)
 
-			err = capsules.Delete(context.TODO(), client, capsuleUUID).ExtractErr()
+			err = capsules.Delete(ctx, client, capsuleUUID).ExtractErr()
 			th.AssertNoErr(t, err)
 
 		}
@@ -89,7 +89,7 @@ func TestCapsuleV132(t *testing.T) {
 	th.AssertNoErr(t, err)
 
 	pager := capsules.List(client, nil)
-	err = pager.EachPage(context.TODO(), func(_ context.Context, page pagination.Page) (bool, error) {
+	err = pager.EachPage(context.TODO(), func(ctx context.Context, page pagination.Page) (bool, error) {
 		allCapsules, err := capsules.ExtractCapsulesV132(page)
 		th.AssertNoErr(t, err)
 
@@ -98,12 +98,12 @@ func TestCapsuleV132(t *testing.T) {
 			if capsuleUUID != capsule.UUID {
 				continue
 			}
-			capsule, err := capsules.Get(context.TODO(), client, capsuleUUID).ExtractV132()
+			capsule, err := capsules.Get(ctx, client, capsuleUUID).ExtractV132()
 
 			th.AssertNoErr(t, err)
 			th.AssertEquals(t, "template", capsule.MetaName)
 
-			err = capsules.Delete(context.TODO(), client, capsuleUUID).ExtractErr()
+			err = capsules.Delete(ctx, client, capsuleUUID).ExtractErr()
 			th.AssertNoErr(t, err)
 
 		}

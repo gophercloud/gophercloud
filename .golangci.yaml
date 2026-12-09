@@ -2,8 +2,11 @@ version: "2"
 linters:
   default: none
   enable:
+    - contextcheck
     - errcheck
+    - fatcontext
     - govet
+    - noctx
     - staticcheck
     - unparam
     - unused

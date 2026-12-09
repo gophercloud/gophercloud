@@ -171,7 +171,8 @@ func TestConcurrentReauth(t *testing.T) {
 	throwaway.SetThrowaway(true)
 	p.ReauthFunc = func(_ context.Context) error {
 		time.Sleep(1 * time.Second)
-		throwaway.AuthenticatedHeaders()
+		// Exercise the context-free public API on a throwaway client.
+		throwaway.AuthenticatedHeaders() //nolint:contextcheck
 		info.mut.Lock()
 		info.numreauths++
 		info.mut.Unlock()
@@ -263,7 +264,8 @@ func TestReauthEndLoop(t *testing.T) {
 			return fmt.Errorf("max reauthentication attempts reached")
 		}
 		p.SetThrowaway(true)
-		p.AuthenticatedHeaders()
+		// Exercise the context-free public API on a throwaway client.
+		p.AuthenticatedHeaders() //nolint:contextcheck
 		p.SetThrowaway(false)
 		info.reauthAttempts++
 
@@ -347,7 +349,8 @@ func TestRequestThatCameDuringReauthWaitsUntilItIsCompleted(t *testing.T) {
 		} else {
 			info.mut.RUnlock()
 		}
-		throwaway.AuthenticatedHeaders()
+		// Exercise the context-free public API on a throwaway client.
+		throwaway.AuthenticatedHeaders() //nolint:contextcheck
 		info.mut.Lock()
 		info.numreauths++
 		info.mut.Unlock()

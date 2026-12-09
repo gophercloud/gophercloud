@@ -35,7 +35,7 @@ func TestShareAccessRulesGet(t *testing.T) {
 
 	addedShareAccess := AccessRightToShareAccess(addedAccessRight)
 
-	accessRule, err := ShareAccessRuleGet(t, client, addedShareAccess.ID)
+	accessRule, err := ShareAccessRuleGet(context.TODO(), t, client, addedShareAccess.ID)
 	if err != nil {
 		t.Fatalf("Unable to get share access rule for share %s: %v", share.ID, err)
 	}
@@ -153,7 +153,7 @@ func TestShareAccessRulesMetadata(t *testing.T) {
 
 	th.AssertDeepEquals(t, map[string]string{"key2": "value2"}, updated)
 
-	accessRule, err := ShareAccessRuleGet(t, client, addedAccessRight.ID)
+	accessRule, err := ShareAccessRuleGet(context.TODO(), t, client, addedAccessRight.ID)
 	if err != nil {
 		t.Fatalf("Unable to get share access rule for share %s: %v", share.ID, err)
 	}
@@ -169,7 +169,7 @@ func TestShareAccessRulesMetadata(t *testing.T) {
 		t.Fatalf("Unable to delete metadatum for share access rule %s: %v", addedAccessRight.ID, err)
 	}
 
-	accessRule, err = ShareAccessRuleGet(t, client, addedAccessRight.ID)
+	accessRule, err = ShareAccessRuleGet(context.TODO(), t, client, addedAccessRight.ID)
 	if err != nil {
 		t.Fatalf("Unable to get share access rule for share %s: %v", share.ID, err)
 	}
