@@ -1,6 +1,6 @@
 undefine GOFLAGS
 
-GOLANGCI_LINT_VERSION?=v2.12.1
+GOLANGCI_LINT_VERSION?=v2.16.0
 GO_TEST?=go tool gotestsum --format testname --
 GOTESTFLAGS?=
 TIMEOUT := "60m"
