@@ -3,9 +3,12 @@ linters:
   default: none
   enable:
     - contextcheck
+    - durationcheck
     - errcheck
     - fatcontext
     - govet
+    - ineffassign
+    - nilerr
     - noctx
     - staticcheck
     - unparam
