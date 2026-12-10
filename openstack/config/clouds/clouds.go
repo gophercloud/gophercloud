@@ -133,6 +133,10 @@ func Parse(opts ...ParseOption) (Cloud, gophercloud.EndpointOpts, *tls.Config, e
 		}
 	}
 
+	if options.envFallback {
+		fillAuthFromEnv(&cloud)
+	}
+
 	if cloud.Auth != nil {
 		normalizeDomain(&cloud)
 	}
@@ -296,6 +300,65 @@ func mergeClouds(override, cloud Cloud) (Cloud, error) {
 	return mergedCloud, nil
 }
 
+// authEnvVars lists, for each auth setting, the environment variables that
+// may supply it. The first one that is set wins.
+var authEnvVars = []struct {
+	key  string
+	vars []string
+}{
+	{"auth_url", []string{"OS_AUTH_URL"}},
+	{"username", []string{"OS_USERNAME"}},
+	{"user_id", []string{"OS_USER_ID", "OS_USERID"}},
+	{"password", []string{"OS_PASSWORD"}},
+	{"passcode", []string{"OS_PASSCODE"}},
+	{"token", []string{"OS_TOKEN", "OS_AUTH_TOKEN"}},
+	{"user_domain_id", []string{"OS_USER_DOMAIN_ID"}},
+	{"user_domain_name", []string{"OS_USER_DOMAIN_NAME"}},
+	{"domain_id", []string{"OS_DOMAIN_ID"}},
+	{"domain_name", []string{"OS_DOMAIN_NAME"}},
+	{"default_domain_id", []string{"OS_DEFAULT_DOMAIN_ID"}},
+	{"default_domain_name", []string{"OS_DEFAULT_DOMAIN_NAME"}},
+	{"default_domain", []string{"OS_DEFAULT_DOMAIN"}},
+	{"project_id", []string{"OS_PROJECT_ID", "OS_TENANT_ID"}},
+	{"project_name", []string{"OS_PROJECT_NAME", "OS_TENANT_NAME"}},
+	{"project_domain_id", []string{"OS_PROJECT_DOMAIN_ID"}},
+	{"project_domain_name", []string{"OS_PROJECT_DOMAIN_NAME"}},
+	{"system_scope", []string{"OS_SYSTEM_SCOPE"}},
+	{"trust_id", []string{"OS_TRUST_ID"}},
+	{"application_credential_id", []string{"OS_APPLICATION_CREDENTIAL_ID"}},
+	{"application_credential_name", []string{"OS_APPLICATION_CREDENTIAL_NAME"}},
+	{"application_credential_secret", []string{"OS_APPLICATION_CREDENTIAL_SECRET"}},
+}
+
+func fillAuthFromEnv(cloud *Cloud) {
+	for _, setting := range authEnvVars {
+		if value := cloud.Auth[setting.key]; value != nil && value != "" {
+			continue
+		}
+		for _, name := range setting.vars {
+			if value := os.Getenv(name); value != "" {
+				if cloud.Auth == nil {
+					cloud.Auth = make(map[string]any)
+				}
+				cloud.Auth[setting.key] = value
+				break
+			}
+		}
+	}
+}
+
+// NormalizeDomains applies the domain fallbacks that Parse applies to a
+// clouds.yaml entry. Call it on a Cloud that was built some other way, before
+// ToAuthOptions.
+//
+// domain_id and domain_name fill an unset user domain. When the cloud has a
+// project they also fill an unset project domain and are then removed, since
+// a token cannot have both a project and a domain scope. default_domain_id
+// and default_domain_name fill what is still unset.
+func (c *Cloud) NormalizeDomains() {
+	normalizeDomain(c)
+}
+
 func normalizeDomain(cloud *Cloud) {
 	projectID, _ := cloud.Auth["project_id"].(string)
 	projectName, _ := cloud.Auth["project_name"].(string)
@@ -320,6 +383,41 @@ func normalizeDomain(cloud *Cloud) {
 		if projectScoped {
 			delete(cloud.Auth, mapping.source)
 		}
+	}
+
+	// default_domain_id and default_domain_name are the last fallback for the
+	// user and project domain, as in keystoneauth. The ID wins when both are
+	// set.
+	//
+	// default_domain is an unofficial alias of default_domain_id. It comes
+	// from python-openstackclient and gophercloud/utils; keystoneauth and
+	// openstacksdk do not read it, so new configurations should not rely on
+	// it.
+	defaultDomainID, _ := cloud.Auth["default_domain_id"].(string)
+	if defaultDomainID == "" {
+		defaultDomainID, _ = cloud.Auth["default_domain"].(string)
+	}
+	defaultDomainName, _ := cloud.Auth["default_domain_name"].(string)
+	if defaultDomainID == "" && defaultDomainName == "" {
+		return
+	}
+	fill := func(idKey, nameKey string) {
+		for _, key := range []string{idKey, nameKey} {
+			if value := cloud.Auth[key]; value != nil && value != "" {
+				return
+			}
+		}
+		if defaultDomainID != "" {
+			cloud.Auth[idKey] = defaultDomainID
+		} else {
+			cloud.Auth[nameKey] = defaultDomainName
+		}
+	}
+	if userID == "" {
+		fill("user_domain_id", "user_domain_name")
+	}
+	if projectScoped {
+		fill("project_domain_id", "project_domain_name")
 	}
 }
 

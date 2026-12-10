@@ -79,6 +79,8 @@ func Authenticate(ctx context.Context, client *gophercloud.ProviderClient, optio
 	if err := client.SetTokenAndAuthResult(result); err != nil {
 		return err
 	}
+	// The locator is set once. A reauthentication replaces only the token,
+	// so a locator the caller installs later stays in place.
 	client.EndpointLocator = result.EndpointLocator(client)
 
 	if result.CanReauth {
@@ -93,11 +95,7 @@ func Authenticate(ctx context.Context, client *gophercloud.ProviderClient, optio
 			if err != nil {
 				return err
 			}
-			if err := client.SetTokenAndAuthResult(result); err != nil {
-				return err
-			}
-			client.EndpointLocator = result.EndpointLocator(client)
-			return nil
+			return client.SetTokenAndAuthResult(result)
 		}
 	}
 	return nil

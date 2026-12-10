@@ -410,6 +410,78 @@ func TestAuthOptionsFromEnvV3Password(t *testing.T) {
 	th.AssertDeepEquals(t, auth.V3PasswordOpts{Username: "testuser", Password: "testpass", Scope: &auth.Scope{}, AllowReauth: true}, v3Opts.Auth)
 }
 
+func TestAuthOptionsFromEnvV3DefaultDomain(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want auth.V3PasswordOpts
+	}{
+		{
+			name: "ID fills unset user and project domains",
+			env:  map[string]string{"OS_PROJECT_NAME": "project", "OS_DEFAULT_DOMAIN_ID": "default"},
+			want: auth.V3PasswordOpts{
+				Username: "testuser", Password: "testpass", UserDomainID: "default", AllowReauth: true,
+				Scope: &auth.Scope{ProjectName: "project", ProjectDomainID: "default"},
+			},
+		},
+		{
+			name: "name fills unset user and project domains",
+			env:  map[string]string{"OS_PROJECT_NAME": "project", "OS_DEFAULT_DOMAIN_NAME": "Default"},
+			want: auth.V3PasswordOpts{
+				Username: "testuser", Password: "testpass", UserDomainName: "Default", AllowReauth: true,
+				Scope: &auth.Scope{ProjectName: "project", ProjectDomainName: "Default"},
+			},
+		},
+		{
+			name: "ID comes before name",
+			env:  map[string]string{"OS_PROJECT_NAME": "project", "OS_DEFAULT_DOMAIN_ID": "default", "OS_DEFAULT_DOMAIN_NAME": "Default"},
+			want: auth.V3PasswordOpts{
+				Username: "testuser", Password: "testpass", UserDomainID: "default", AllowReauth: true,
+				Scope: &auth.Scope{ProjectName: "project", ProjectDomainID: "default"},
+			},
+		},
+		{
+			name: "set domains are kept",
+			env: map[string]string{
+				"OS_PROJECT_NAME": "project", "OS_DEFAULT_DOMAIN_ID": "default",
+				"OS_USER_DOMAIN_NAME": "users", "OS_PROJECT_DOMAIN_ID": "projects",
+			},
+			want: auth.V3PasswordOpts{
+				Username: "testuser", Password: "testpass", UserDomainName: "users", AllowReauth: true,
+				Scope: &auth.Scope{ProjectName: "project", ProjectDomainID: "projects"},
+			},
+		},
+		{
+			name: "domain comes before default domain",
+			env:  map[string]string{"OS_PROJECT_NAME": "project", "OS_DOMAIN_NAME": "fallback", "OS_DEFAULT_DOMAIN_ID": "default"},
+			want: auth.V3PasswordOpts{
+				Username: "testuser", Password: "testpass", UserDomainName: "fallback", AllowReauth: true,
+				Scope: &auth.Scope{ProjectName: "project", ProjectDomainName: "fallback"},
+			},
+		},
+		{
+			name: "no project scope gets no project domain",
+			env:  map[string]string{"OS_DEFAULT_DOMAIN_ID": "default"},
+			want: auth.V3PasswordOpts{
+				Username: "testuser", Password: "testpass", UserDomainID: "default", AllowReauth: true,
+				Scope: &auth.Scope{},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer CleanupEnv(t)
+			SetupEnvV3Password(t)
+			for name, value := range tc.env {
+				t.Setenv(name, value)
+			}
+
+			opts, err := auth.AuthOptionsFromEnv()
+			th.AssertNoErr(t, err)
+			th.AssertDeepEquals(t, tc.want, opts.(auth.AuthOptionsV3).Auth)
+		})
+	}
+}
+
 func TestAuthOptionsFromEnvV3Token(t *testing.T) {
 	defer CleanupEnv(t)
 	SetupEnvV3Token(t)

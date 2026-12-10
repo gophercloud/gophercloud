@@ -254,6 +254,26 @@ func authMechanismFromType(authType AuthType, scope *Scope) AuthOptionsBuilderV3
 		scope.DomainName = ""
 	}
 
+	// OS_DEFAULT_DOMAIN_ID and OS_DEFAULT_DOMAIN_NAME are the last fallback
+	// for the user and project domain, as in keystoneauth. The ID wins when
+	// both are set.
+	defaultDomainID := os.Getenv("OS_DEFAULT_DOMAIN_ID")
+	defaultDomainName := os.Getenv("OS_DEFAULT_DOMAIN_NAME")
+	if os.Getenv("OS_USERID") == "" && userDomainID == "" && userDomainName == "" {
+		if defaultDomainID != "" {
+			userDomainID = defaultDomainID
+		} else {
+			userDomainName = defaultDomainName
+		}
+	}
+	if (scope.ProjectID != "" || scope.ProjectName != "") && scope.ProjectDomainID == "" && scope.ProjectDomainName == "" {
+		if defaultDomainID != "" {
+			scope.ProjectDomainID = defaultDomainID
+		} else {
+			scope.ProjectDomainName = defaultDomainName
+		}
+	}
+
 	var opts AuthOptionsBuilderV3
 
 	switch authType {
