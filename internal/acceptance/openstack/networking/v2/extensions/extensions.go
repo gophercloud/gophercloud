@@ -161,7 +161,6 @@ func CreateSecurityGroupRulesBulk(t *testing.T, client *gophercloud.ServiceClien
 		sgRulesCreateOpts[i] = rules.CreateOpts{
 			Description:  "Rule description",
 			Direction:    "ingress",
-			EtherType:    "IPv4",
 			SecGroupID:   secGroupID,
 			PortRangeMin: ptr.To(fromPort),
 			PortRangeMax: ptr.To(toPort),
@@ -179,6 +178,7 @@ func CreateSecurityGroupRulesBulk(t *testing.T, client *gophercloud.ServiceClien
 
 		th.AssertEquals(t, sgRulesCreateOpts[i].SecGroupID, rule.SecGroupID)
 		th.AssertEquals(t, sgRulesCreateOpts[i].Description, rule.Description)
+		th.AssertEquals(t, "IPv4", rule.EtherType)
 	}
 
 	return rules, nil

@@ -232,6 +232,61 @@ func TestCreateAnyProtocol(t *testing.T) {
 	th.AssertNoErr(t, err)
 }
 
+func TestCreateWithoutEtherType(t *testing.T) {
+	fakeServer := th.SetupHTTP()
+	defer fakeServer.Teardown()
+
+	fakeServer.Mux.HandleFunc("/v2.0/security-group-rules", func(w http.ResponseWriter, r *http.Request) {
+		th.TestMethod(t, r, "POST")
+		th.TestHeader(t, r, "X-Auth-Token", fake.TokenID)
+		th.TestHeader(t, r, "Content-Type", "application/json")
+		th.TestHeader(t, r, "Accept", "application/json")
+		th.TestJSONRequest(t, r, `
+{
+    "security_group_rule": {
+        "direction": "ingress",
+        "port_range_min": 80,
+        "port_range_max": 80,
+        "protocol": "tcp",
+        "security_group_id": "a7734e61-b545-452d-a3cd-0189cbd9747a"
+    }
+}
+      `)
+
+		w.Header().Add("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+
+		fmt.Fprint(w, `
+{
+    "security_group_rule": {
+        "description": "",
+        "direction": "ingress",
+        "ethertype": "IPv4",
+        "id": "2bc0accf-312e-429a-956e-e4407625eb62",
+        "port_range_max": 80,
+        "port_range_min": 80,
+        "protocol": "tcp",
+        "remote_group_id": null,
+        "remote_ip_prefix": null,
+        "security_group_id": "a7734e61-b545-452d-a3cd-0189cbd9747a",
+        "tenant_id": "e4f50856753b4dc6afee5fa6b9b6c550"
+    }
+}
+    `)
+	})
+
+	opts := rules.CreateOpts{
+		Direction:    rules.DirIngress,
+		PortRangeMin: ptr.To(80),
+		PortRangeMax: ptr.To(80),
+		Protocol:     rules.ProtocolTCP,
+		SecGroupID:   "a7734e61-b545-452d-a3cd-0189cbd9747a",
+	}
+	rule, err := rules.Create(context.TODO(), fake.ServiceClient(fakeServer), opts).Extract()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, "IPv4", rule.EtherType)
+}
+
 func TestCreateEchoReply(t *testing.T) {
 	fakeServer := th.SetupHTTP()
 	defer fakeServer.Teardown()
@@ -321,7 +376,6 @@ func TestCreateBulk(t *testing.T) {
             "description": "test description of rule",
             "direction": "ingress",
             "port_range_min": 443,
-            "ethertype": "IPv4",
             "port_range_max": 443,
             "protocol": "tcp",
             "security_group_id": "a7734e61-b545-452d-a3cd-0189cbd9747a"
@@ -380,7 +434,6 @@ func TestCreateBulk(t *testing.T) {
 			Description:  "test description of rule",
 			Direction:    "ingress",
 			PortRangeMin: ptr.To(443),
-			EtherType:    rules.EtherType4,
 			PortRangeMax: ptr.To(443),
 			Protocol:     "tcp",
 			SecGroupID:   "a7734e61-b545-452d-a3cd-0189cbd9747a",
