@@ -145,7 +145,11 @@ func DownloadImageFileFromURL(t *testing.T, url, filepath string) error {
 	defer file.Close()
 
 	t.Logf("Attempting to download image from %s", url)
-	resp, err := http.Get(url)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
