@@ -117,8 +117,8 @@ type CreateOpts struct {
 	Description string `json:"description,omitempty"`
 
 	// Must be "IPv4" or "IPv6", and addresses represented in CIDR must match the
-	// ingress or egress rules.
-	EtherType RuleEtherType `json:"ethertype" required:"true"`
+	// ingress or egress rules. If omitted, Neutron defaults to "IPv4".
+	EtherType RuleEtherType `json:"ethertype,omitempty"`
 
 	// The security group ID to associate with this security group rule.
 	SecGroupID string `json:"security_group_id" required:"true"`
