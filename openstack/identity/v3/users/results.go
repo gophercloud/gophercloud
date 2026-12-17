@@ -25,7 +25,16 @@ type User struct {
 	Enabled bool `json:"-"`
 
 	// Extra is a collection of miscellaneous key/values.
+	//
+	// For backwards compatibility, Extra also contains the "federated" key
+	// when it is present in the response. This is deprecated and will be
+	// removed in the next major release; use Federated instead.
 	Extra map[string]any `json:"-"`
+
+	// Federated is a list of federated objects (identity provider and
+	// protocol mappings) associated with the user.
+	// This requires Identity API v3.14 (Ussuri) or later.
+	Federated []Federated `json:"federated"`
 
 	// ID is the unique ID of the user.
 	ID string `json:"id"`
@@ -41,6 +50,26 @@ type User struct {
 
 	// PasswordExpiresAt is the timestamp when the user's password expires.
 	PasswordExpiresAt time.Time `json:"-"`
+}
+
+// Federated represents a federated object linking a user to an identity
+// provider and one or more protocols.
+type Federated struct {
+	// IdPID is the ID of the identity provider.
+	IdPID string `json:"idp_id"`
+
+	// Protocols is the list of protocols the user is mapped through.
+	Protocols []FederatedProtocol `json:"protocols"`
+}
+
+// FederatedProtocol represents a protocol of a federated object and the
+// unique ID of the user within that protocol.
+type FederatedProtocol struct {
+	// ProtocolID is the ID of the federation protocol, e.g. "mapped".
+	ProtocolID string `json:"protocol_id"`
+
+	// UniqueID is the unique ID of the user within the protocol.
+	UniqueID string `json:"unique_id"`
 }
 
 func (r *User) UnmarshalJSON(b []byte) error {
@@ -86,6 +115,13 @@ func (r *User) UnmarshalJSON(b []byte) error {
 		if resultMap, ok := result.(map[string]any); ok {
 			delete(resultMap, "password_expires_at")
 			r.Extra = gophercloud.RemainingKeys(User{}, resultMap)
+
+			// Deprecated: "federated" used to end up in Extra before the
+			// Federated field existed. Keep it there for backwards
+			// compatibility until the next major release.
+			if v, ok := resultMap["federated"]; ok {
+				r.Extra["federated"] = v
+			}
 		}
 	}
 

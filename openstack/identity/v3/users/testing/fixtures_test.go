@@ -48,6 +48,17 @@ const ListOutput = `
             "name": "jsmith",
             "password_expires_at": "2016-11-06T15:32:17.000000",
             "email": "jsmith@example.com",
+            "federated": [
+                {
+                    "idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+                    "protocols": [
+                        {
+                            "protocol_id": "mapped",
+                            "unique_id": "test@example.com"
+                        }
+                    ]
+                }
+            ],
             "options": {
                 "ignore_password_expiry": true,
                 "multi_factor_auth_rules": [["password", "totp"], ["password", "custom-auth-method"]]
@@ -71,6 +82,17 @@ const GetOutput = `
         "name": "jsmith",
         "password_expires_at": "2016-11-06T15:32:17.000000",
         "email": "jsmith@example.com",
+        "federated": [
+            {
+                "idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+                "protocols": [
+                    {
+                        "protocol_id": "mapped",
+                        "unique_id": "test@example.com"
+                    }
+                ]
+            }
+        ],
         "options": {
             "ignore_password_expiry": true,
             "multi_factor_auth_rules": [["password", "totp"], ["password", "custom-auth-method"]]
@@ -107,6 +129,17 @@ const CreateRequest = `
         "name": "jsmith",
         "password": "secretsecret",
         "email": "jsmith@example.com",
+        "federated": [
+            {
+                "idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+                "protocols": [
+                    {
+                        "protocol_id": "mapped",
+                        "unique_id": "test@example.com"
+                    }
+                ]
+            }
+        ],
         "options": {
             "ignore_password_expiry": true,
             "multi_factor_auth_rules": [["password", "totp"], ["password", "custom-auth-method"]]
@@ -135,6 +168,17 @@ const UpdateRequest = `
     "user": {
         "enabled": false,
         "disabled_reason": "DDOS",
+        "federated": [
+            {
+                "idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+                "protocols": [
+                    {
+                        "protocol_id": "mapped",
+                        "unique_id": "test@example.com"
+                    }
+                ]
+            }
+        ],
         "options": {
             "multi_factor_auth_rules": null
         }
@@ -157,6 +201,17 @@ const UpdateOutput = `
         "password_expires_at": "2016-11-06T15:32:17.000000",
         "email": "jsmith@example.com",
         "disabled_reason": "DDOS",
+        "federated": [
+            {
+                "idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+                "protocols": [
+                    {
+                        "protocol_id": "mapped",
+                        "unique_id": "test@example.com"
+                    }
+                ]
+            }
+        ],
         "options": {
             "ignore_password_expiry": true
         }
@@ -258,6 +313,33 @@ var FirstUser = users.User{
 	},
 }
 
+// ExpectedFederated is the federated objects of SecondUser.
+var ExpectedFederated = []users.Federated{
+	{
+		IdPID: "efbab5a6acad4d108fec6c63d9609d83",
+		Protocols: []users.FederatedProtocol{
+			{
+				ProtocolID: "mapped",
+				UniqueID:   "test@example.com",
+			},
+		},
+	},
+}
+
+// ExpectedFederatedExtra is the untyped form of ExpectedFederated, which is
+// kept in User.Extra for backwards compatibility.
+var ExpectedFederatedExtra = []any{
+	map[string]any{
+		"idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+		"protocols": []any{
+			map[string]any{
+				"protocol_id": "mapped",
+				"unique_id":   "test@example.com",
+			},
+		},
+	},
+}
+
 // SecondUser is the second user in the List request.
 var SecondUserPasswordExpiresAt, _ = time.Parse(gophercloud.RFC3339MilliNoZ, "2016-11-06T15:32:17.000000")
 var SecondUser = users.User{
@@ -271,8 +353,10 @@ var SecondUser = users.User{
 	Name:              "jsmith",
 	PasswordExpiresAt: SecondUserPasswordExpiresAt,
 	Extra: map[string]any{
-		"email": "jsmith@example.com",
+		"email":     "jsmith@example.com",
+		"federated": ExpectedFederatedExtra,
 	},
+	Federated: ExpectedFederated,
 	Options: map[string]any{
 		"ignore_password_expiry": true,
 		"multi_factor_auth_rules": []any{
@@ -311,7 +395,9 @@ var SecondUserUpdated = users.User{
 	Extra: map[string]any{
 		"email":           "jsmith@example.com",
 		"disabled_reason": "DDOS",
+		"federated":       ExpectedFederatedExtra,
 	},
+	Federated: ExpectedFederated,
 	Options: map[string]any{
 		"ignore_password_expiry": true,
 	},

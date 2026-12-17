@@ -2,6 +2,7 @@ package testing
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/groups"
@@ -101,6 +102,7 @@ func TestCreateUser(t *testing.T) {
 		Enabled:          &iTrue,
 		Password:         "secretsecret",
 		DefaultProjectID: "263fd9",
+		Federated:        ExpectedFederated,
 		Options: map[users.Option]any{
 			users.IgnorePasswordExpiry: true,
 			users.MultiFactorAuthRules: []any{
@@ -147,7 +149,8 @@ func TestUpdateUser(t *testing.T) {
 
 	iFalse := false
 	updateOpts := users.UpdateOpts{
-		Enabled: &iFalse,
+		Enabled:   &iFalse,
+		Federated: ExpectedFederated,
 		Options: map[users.Option]any{
 			users.MultiFactorAuthRules: nil,
 		},
@@ -159,6 +162,97 @@ func TestUpdateUser(t *testing.T) {
 	actual, err := users.Update(context.TODO(), client.ServiceClient(fakeServer), "9fe1d3", updateOpts).Extract()
 	th.AssertNoErr(t, err)
 	th.CheckDeepEquals(t, SecondUserUpdated, *actual)
+}
+
+func TestUserFederatedExtraBackwardsCompatibility(t *testing.T) {
+	var user users.User
+	err := json.Unmarshal([]byte(`{
+		"id": "9fe1d3",
+		"name": "jsmith",
+		"federated": [
+			{
+				"idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+				"protocols": [
+					{"protocol_id": "mapped", "unique_id": "test@example.com"}
+				]
+			}
+		]
+	}`), &user)
+	th.AssertNoErr(t, err)
+
+	th.CheckDeepEquals(t, ExpectedFederated, user.Federated)
+	th.CheckDeepEquals(t, map[string]any{"federated": ExpectedFederatedExtra}, user.Extra)
+}
+
+func TestUserFederatedWithExplicitExtra(t *testing.T) {
+	var user users.User
+	err := json.Unmarshal([]byte(`{
+		"id": "9fe1d3",
+		"name": "jsmith",
+		"extra": {"email": "jsmith@example.com"},
+		"federated": [
+			{
+				"idp_id": "efbab5a6acad4d108fec6c63d9609d83",
+				"protocols": [
+					{"protocol_id": "mapped", "unique_id": "test@example.com"}
+				]
+			}
+		]
+	}`), &user)
+	th.AssertNoErr(t, err)
+
+	// An explicit "extra" key is used as-is, as before the Federated field
+	// was added, so "federated" must not be copied into it.
+	th.CheckDeepEquals(t, ExpectedFederated, user.Federated)
+	th.CheckDeepEquals(t, map[string]any{"email": "jsmith@example.com"}, user.Extra)
+}
+
+func TestCreateUserFederatedInExtra(t *testing.T) {
+	createOpts := users.CreateOpts{
+		Name: "jsmith",
+		Federated: []users.Federated{
+			{
+				IdPID: "ignored",
+				Protocols: []users.FederatedProtocol{
+					{ProtocolID: "ignored", UniqueID: "ignored"},
+				},
+			},
+		},
+		Extra: map[string]any{
+			"federated": ExpectedFederatedExtra,
+		},
+	}
+
+	actual, err := createOpts.ToUserCreateMap()
+	th.AssertNoErr(t, err)
+
+	// Setting "federated" through Extra is deprecated but still supported,
+	// and takes precedence over the Federated field.
+	expected := map[string]any{
+		"user": map[string]any{
+			"name":      "jsmith",
+			"federated": ExpectedFederatedExtra,
+		},
+	}
+	th.CheckDeepEquals(t, expected, actual)
+}
+
+func TestUpdateUserFederatedInExtra(t *testing.T) {
+	updateOpts := users.UpdateOpts{
+		Extra: map[string]any{
+			"federated": ExpectedFederatedExtra,
+		},
+	}
+
+	actual, err := updateOpts.ToUserUpdateMap()
+	th.AssertNoErr(t, err)
+
+	expected := map[string]any{
+		"user": map[string]any{
+			"federated": ExpectedFederatedExtra,
+		},
+	}
+	th.CheckDeepEquals(t, expected, actual)
 }
 
 func TestChangeUserPassword(t *testing.T) {
