@@ -4,9 +4,11 @@ package v2
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/clients"
 	compute "github.com/gophercloud/gophercloud/v2/internal/acceptance/openstack/compute/v2"
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/tools"
@@ -112,8 +114,11 @@ func TestVolumesCascadeDelete(t *testing.T) {
 	for _, sid := range []string{snapshot1.ID, snapshot2.ID} {
 		err := tools.WaitFor(func(ctx context.Context) (bool, error) {
 			_, err := snapshots.Get(ctx, client, sid).Extract()
-			if err != nil {
+			if gophercloud.ResponseCodeIs(err, http.StatusNotFound) {
 				return true, nil
+			}
+			if err != nil {
+				return false, err
 			}
 			return false, nil
 		})
@@ -123,8 +128,11 @@ func TestVolumesCascadeDelete(t *testing.T) {
 
 	err = tools.WaitFor(func(ctx context.Context) (bool, error) {
 		_, err := volumes.Get(ctx, client, vol.ID).Extract()
-		if err != nil {
+		if gophercloud.ResponseCodeIs(err, http.StatusNotFound) {
 			return true, nil
+		}
+		if err != nil {
+			return false, err
 		}
 		return false, nil
 	})

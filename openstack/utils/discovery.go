@@ -151,7 +151,7 @@ func extractVersion(endpointURL string) (int, int, error) {
 	//
 	// https://github.com/openstack/keystoneauth/blob/master/keystoneauth1/discover.py#L1534-L1545
 	if majorVersion, minorVersion, err := ParseVersion(parts[len(parts)-1]); err == nil {
-		return majorVersion, minorVersion, err
+		return majorVersion, minorVersion, nil
 	}
 
 	// once again, we don't return the error message directly
