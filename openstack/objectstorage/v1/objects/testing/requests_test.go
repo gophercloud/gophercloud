@@ -394,6 +394,21 @@ func TestBulkDelete(t *testing.T) {
 	resp, err := objects.BulkDelete(context.TODO(), client.ServiceClient(fakeServer), "testContainer", []string{"testObject1", "testObject2"}).Extract()
 	th.AssertNoErr(t, err)
 	th.AssertDeepEquals(t, expected, *resp)
+	th.AssertEquals(t, "", resp.Error())
+	th.AssertEquals(t, 0, len(resp.ToErrors()))
+
+	errResp := objects.BulkDeleteResponse{
+		ResponseStatus: "400 Bad Request",
+		Errors: [][]string{
+			{"container/obj1", "403 Forbidden"},
+			{"container/obj2", "404 Not Found"},
+		},
+	}
+	var _ error = errResp
+	th.AssertEquals(t, "bulk delete errors (400 Bad Request): container/obj1: 403 Forbidden; container/obj2: 404 Not Found", errResp.Error())
+	errs := errResp.ToErrors()
+	th.AssertEquals(t, 2, len(errs))
+	th.AssertEquals(t, "container/obj1: 403 Forbidden", errs[0].Error())
 }
 
 func TestUpateObjectMetadata(t *testing.T) {
