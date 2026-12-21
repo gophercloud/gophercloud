@@ -776,6 +776,7 @@ func TestGetFaultyServer(t *testing.T) {
 	FaultyServer := ServerDerp
 	FaultyServer.Fault = DerpFault
 	FaultyServer.Locked = nil
+	FaultyServer.HostStatus = nil
 	th.CheckDeepEquals(t, FaultyServer, *actual)
 }
 
@@ -1159,6 +1160,7 @@ func TestCreateServerWithTags(t *testing.T) {
 	ServerDerpTags := ServerDerp
 	ServerDerpTags.Tags = &tags
 	ServerDerpTags.Locked = nil
+	ServerDerpTags.HostStatus = nil
 
 	createOpts := servers.CreateOpts{
 		Name:      "derp",
