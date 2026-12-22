@@ -317,7 +317,7 @@ type Server struct {
 	// This requires microversion 2.9 or later
 	Locked *bool `json:"locked"`
 
-	// HostStatus is the status of the server's compute host, requires microversion 2.16 or later
+	// HostStatus is the status of the server's compute host. One of UP, DOWN, MAINTENANCE, UNKNOWN or empty. Requires microversion 2.16 or later.
 	HostStatus *string `json:"host_status"`
 
 	// ConfigDrive enables metadata injection through a configuration drive.
