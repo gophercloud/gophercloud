@@ -107,8 +107,7 @@ func (r ListResult) Extract() (rts []ResourceTypeSummary, err error) {
 	}
 	err = r.ExtractInto(&full)
 	if err == nil {
-		rts = full.ResourceTypes
-		return
+		return full.ResourceTypes, nil
 	}
 
 	var basic struct {

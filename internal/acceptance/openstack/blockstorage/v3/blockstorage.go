@@ -288,8 +288,11 @@ func DeleteSnapshot(t *testing.T, client *gophercloud.ServiceClient, snapshot *s
 	// so block until the snapshoth as been deleted.
 	err = tools.WaitFor(func(ctx context.Context) (bool, error) {
 		_, err := snapshots.Get(ctx, client, snapshot.ID).Extract()
-		if err != nil {
+		if gophercloud.ResponseCodeIs(err, http.StatusNotFound) {
 			return true, nil
+		}
+		if err != nil {
+			return false, err
 		}
 
 		return false, nil
@@ -319,8 +322,11 @@ func DeleteVolume(t *testing.T, client *gophercloud.ServiceClient, volume *volum
 	// so block until the volume is deleted.
 	err = tools.WaitFor(func(ctx context.Context) (bool, error) {
 		_, err := volumes.Get(ctx, client, volume.ID).Extract()
-		if err != nil {
+		if gophercloud.ResponseCodeIs(err, http.StatusNotFound) {
 			return true, nil
+		}
+		if err != nil {
+			return false, err
 		}
 
 		return false, nil

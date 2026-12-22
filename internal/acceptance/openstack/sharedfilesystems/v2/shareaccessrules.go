@@ -12,8 +12,8 @@ import (
 	"github.com/gophercloud/gophercloud/v2/openstack/sharedfilesystems/v2/shares"
 )
 
-func ShareAccessRuleGet(t *testing.T, client *gophercloud.ServiceClient, accessID string) (*shareaccessrules.ShareAccess, error) {
-	accessRule, err := shareaccessrules.Get(context.TODO(), client, accessID).Extract()
+func ShareAccessRuleGet(ctx context.Context, t *testing.T, client *gophercloud.ServiceClient, accessID string) (*shareaccessrules.ShareAccess, error) {
+	accessRule, err := shareaccessrules.Get(ctx, client, accessID).Extract()
 	if err != nil {
 		t.Logf("Failed to get share access rule %s: %v", accessID, err)
 		return nil, err
@@ -42,8 +42,8 @@ func WaitForShareAccessRule(t *testing.T, client *gophercloud.ServiceClient, acc
 		return nil
 	}
 
-	return tools.WaitFor(func(context.Context) (bool, error) {
-		latest, err := ShareAccessRuleGet(t, client, accessRule.ID)
+	return tools.WaitFor(func(ctx context.Context) (bool, error) {
+		latest, err := ShareAccessRuleGet(ctx, t, client, accessRule.ID)
 		if err != nil {
 			if gophercloud.ResponseCodeIs(err, http.StatusNotFound) {
 				return false, nil

@@ -101,7 +101,9 @@ func TestObjects(t *testing.T) {
 		})
 		th.AssertNoErr(t, err)
 
-		resp, err := client.HTTPClient.Get(objURLs[i])
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, objURLs[i], nil)
+		th.AssertNoErr(t, err)
+		resp, err := client.HTTPClient.Do(req)
 		th.AssertNoErr(t, err)
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
@@ -122,7 +124,9 @@ func TestObjects(t *testing.T) {
 		})
 		th.AssertNoErr(t, err)
 
-		resp, err = client.HTTPClient.Get(objURLs[i])
+		req, err = http.NewRequestWithContext(t.Context(), http.MethodGet, objURLs[i], nil)
+		th.AssertNoErr(t, err)
+		resp, err = client.HTTPClient.Do(req)
 		th.AssertNoErr(t, err)
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
