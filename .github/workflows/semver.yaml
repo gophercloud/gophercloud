@@ -42,6 +42,8 @@ jobs:
       with:
         # Compare against the same ref used for the rebase, not the event's base SHA.
         base-ref: origin/${{ github.base_ref }}
+        # The default is latest, which may need a newer Go version than go.mod.
+        version: v0.8.3
 
     # go-apidiff returns RC=1 when semver=major, which makes the workflow to return
     # a failure. Instead let's just return a failure if go-apidiff failed to run.
