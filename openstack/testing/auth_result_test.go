@@ -72,6 +72,20 @@ func TestWithReauthWiresReauthFuncWhenCanReauthTrue(t *testing.T) {
 	th.CheckEquals(t, 1, fake.calledCount)
 }
 
+func TestWithReauthRefreshesCatalog(t *testing.T) {
+	fresh := sampleAuthResult()
+	fresh.TokenID = "fresh-token"
+	fresh.Catalog.Entries[0].Endpoints[0].URL = "http://new.example.com/compute"
+	fake := &fakeAuthOptionsBuilder{authResult: fresh}
+	client, err := openstack.NewClientFromAuthResult(sampleAuthResult(), openstack.WithReauth(fake, auth.AuthResult{CanReauth: true}))
+	th.AssertNoErr(t, err)
+	th.AssertNoErr(t, client.ReauthFunc(context.TODO()))
+
+	endpoint, err := client.EndpointLocator(context.TODO(), gophercloud.EndpointOpts{Type: "compute"})
+	th.AssertNoErr(t, err)
+	th.CheckEquals(t, "http://new.example.com/compute/", endpoint)
+}
+
 func TestWithReauthKeepsEndpointLocator(t *testing.T) {
 	fake := &fakeAuthOptionsBuilder{authResult: auth.AuthResult{TokenID: "fresh-token"}}
 	client, err := openstack.NewClientFromAuthResult(sampleAuthResult(), openstack.WithReauth(fake, auth.AuthResult{CanReauth: true}))
