@@ -636,6 +636,40 @@ func TestServersWithExtendedAttributesCreateDestroy(t *testing.T) {
 	th.AssertTrue(t, created.Userdata == nil)
 }
 
+func TestServersHostStatus(t *testing.T) {
+	clients.RequireLong(t)
+	clients.RequireAdmin(t)
+
+	client, err := clients.NewComputeV2Client()
+	th.AssertNoErr(t, err)
+	client.Microversion = "2.16"
+
+	server, err := CreateServer(t, client)
+	th.AssertNoErr(t, err)
+	defer DeleteServer(t, client, server)
+
+	created, err := servers.Get(context.TODO(), client, server.ID).Extract()
+	th.AssertNoErr(t, err)
+	th.AssertTrue(t, created.HostStatus != nil)
+	th.AssertEquals(t, "UP", *created.HostStatus)
+
+	// The detailed list adds host_status in a separate code path.
+	allPages, err := servers.List(client, servers.ListOpts{}).AllPages(context.TODO())
+	th.AssertNoErr(t, err)
+	allServers, err := servers.ExtractServers(allPages)
+	th.AssertNoErr(t, err)
+
+	var found bool
+	for _, s := range allServers {
+		if s.ID == server.ID {
+			found = true
+			th.AssertTrue(t, s.HostStatus != nil)
+			th.AssertEquals(t, "UP", *s.HostStatus)
+		}
+	}
+	th.AssertTrue(t, found)
+}
+
 func TestServerNoNetworkCreateDestroy(t *testing.T) {
 	clients.RequireLong(t)
 
