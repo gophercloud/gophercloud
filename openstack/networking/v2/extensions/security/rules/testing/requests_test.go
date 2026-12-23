@@ -77,8 +77,8 @@ func TestList(t *testing.T) {
 				Direction:      "egress",
 				EtherType:      "IPv6",
 				ID:             "3c0e45ff-adaf-4124-b083-bf390e5482ff",
-				PortRangeMax:   0,
-				PortRangeMin:   0,
+				PortRangeMax:   nil,
+				PortRangeMin:   nil,
 				Protocol:       "",
 				RemoteGroupID:  "",
 				RemoteIPPrefix: "",
@@ -91,8 +91,8 @@ func TestList(t *testing.T) {
 				Direction:      "egress",
 				EtherType:      "IPv4",
 				ID:             "93aa42e5-80db-4581-9391-3a608bd0e448",
-				PortRangeMax:   0,
-				PortRangeMin:   0,
+				PortRangeMax:   nil,
+				PortRangeMin:   nil,
 				Protocol:       "",
 				RemoteGroupID:  "",
 				RemoteIPPrefix: "",
@@ -346,8 +346,8 @@ func TestCreateEchoReply(t *testing.T) {
 	rule, err := rules.Create(context.TODO(), fake.ServiceClient(fakeServer), opts).Extract()
 
 	th.AssertNoErr(t, err)
-	th.AssertEquals(t, 0, rule.PortRangeMax)
-	th.AssertEquals(t, 0, rule.PortRangeMin)
+	th.AssertDeepEquals(t, ptr.To(0), rule.PortRangeMax)
+	th.AssertDeepEquals(t, ptr.To(0), rule.PortRangeMin)
 }
 
 func TestCreateBulk(t *testing.T) {
@@ -513,8 +513,8 @@ func TestGet(t *testing.T) {
 	th.AssertEquals(t, "egress", sr.Direction)
 	th.AssertEquals(t, "IPv6", sr.EtherType)
 	th.AssertEquals(t, "3c0e45ff-adaf-4124-b083-bf390e5482ff", sr.ID)
-	th.AssertEquals(t, 0, sr.PortRangeMax)
-	th.AssertEquals(t, 0, sr.PortRangeMin)
+	th.AssertEquals(t, true, sr.PortRangeMax == nil)
+	th.AssertEquals(t, true, sr.PortRangeMin == nil)
 	th.AssertEquals(t, "", sr.Protocol)
 	th.AssertEquals(t, "", sr.RemoteGroupID)
 	th.AssertEquals(t, "", sr.RemoteIPPrefix)
