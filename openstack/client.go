@@ -79,9 +79,9 @@ func Authenticate(ctx context.Context, client *gophercloud.ProviderClient, optio
 	if err := client.SetTokenAndAuthResult(result); err != nil {
 		return err
 	}
-	// The locator is set once. A reauthentication replaces only the token,
-	// so a locator the caller installs later stays in place.
-	client.EndpointLocator = result.EndpointLocator(client)
+	// The locator is set once, so a locator the caller installs later stays in
+	// place after a reauthentication.
+	client.EndpointLocator = catalogEndpointLocator(client, result)
 
 	if result.CanReauth {
 		throwaway := *client
@@ -99,6 +99,24 @@ func Authenticate(ctx context.Context, client *gophercloud.ProviderClient, optio
 		}
 	}
 	return nil
+}
+
+// endpointFinder is implemented by auth.AuthResult and *auth.AuthResult.
+type endpointFinder interface {
+	Endpoint(context.Context, *gophercloud.ProviderClient, gophercloud.EndpointOpts) (string, error)
+}
+
+// catalogEndpointLocator returns an EndpointLocator that searches the service
+// catalog of the client's current AuthResult, so that a reauthentication also
+// refreshes the catalog. The initial result is used while the client has no
+// AuthResult of its own, for example after a call to SetToken.
+func catalogEndpointLocator(client *gophercloud.ProviderClient, initial endpointFinder) gophercloud.EndpointLocator {
+	return func(ctx context.Context, opts gophercloud.EndpointOpts) (string, error) {
+		if current, ok := client.GetAuthResult().(endpointFinder); ok {
+			return current.Endpoint(ctx, client, opts)
+		}
+		return initial.Endpoint(ctx, client, opts)
+	}
 }
 
 // NewIdentityV2 creates a ServiceClient that may be used to interact with the

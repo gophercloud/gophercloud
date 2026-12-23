@@ -18,7 +18,7 @@ func NewClientFromAuthResult(result auth.AuthResult, opts ...ProviderClientOptio
 	if err := client.SetTokenAndAuthResult(result); err != nil {
 		return nil, err
 	}
-	client.EndpointLocator = result.EndpointLocator(client)
+	client.EndpointLocator = catalogEndpointLocator(client, result)
 	for _, opt := range opts {
 		opt(client)
 	}
