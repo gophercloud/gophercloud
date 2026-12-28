@@ -10,8 +10,10 @@ import (
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/clients"
 	networking "github.com/gophercloud/gophercloud/v2/internal/acceptance/openstack/networking/v2"
 	"github.com/gophercloud/gophercloud/v2/internal/acceptance/tools"
+	"github.com/gophercloud/gophercloud/v2/internal/ptr"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/security/addressgroups"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/security/groups"
+	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/security/rules"
 	th "github.com/gophercloud/gophercloud/v2/testhelper"
 )
 
@@ -67,6 +69,50 @@ func TestSecurityGroupsCreateUpdateDelete(t *testing.T) {
 	}
 
 	th.AssertTrue(t, found)
+}
+
+func TestSecurityGroupRulesICMP(t *testing.T) {
+	client, err := clients.NewNetworkV2Client()
+	th.AssertNoErr(t, err)
+
+	group, err := CreateSecurityGroup(t, client)
+	th.AssertNoErr(t, err)
+	defer DeleteSecurityGroup(t, client, group.ID)
+
+	tests := []struct {
+		name     string
+		icmpType *int
+		icmpCode *int
+	}{
+		{"any type, any code", nil, nil},
+		{"type 0, code 0", ptr.To(0), ptr.To(0)},
+		{"type 8, any code", ptr.To(8), nil},
+		{"type 8, code 0", ptr.To(8), ptr.To(0)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			createOpts := rules.CreateOpts{
+				Direction:    "ingress",
+				EtherType:    rules.EtherType4,
+				SecGroupID:   group.ID,
+				PortRangeMin: tt.icmpType,
+				PortRangeMax: tt.icmpCode,
+				Protocol:     rules.ProtocolICMP,
+			}
+
+			created, err := rules.Create(context.TODO(), client, createOpts).Extract()
+			th.AssertNoErr(t, err)
+			defer DeleteSecurityGroupRule(t, client, created.ID)
+
+			rule, err := rules.Get(context.TODO(), client, created.ID).Extract()
+			th.AssertNoErr(t, err)
+
+			tools.PrintResource(t, rule)
+			th.AssertDeepEquals(t, tt.icmpType, rule.PortRangeMin)
+			th.AssertDeepEquals(t, tt.icmpCode, rule.PortRangeMax)
+		})
+	}
 }
 
 func TestSecurityGroupsPort(t *testing.T) {

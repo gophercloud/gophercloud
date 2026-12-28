@@ -141,8 +141,8 @@ func CreateSecurityGroupRule(t *testing.T, client *gophercloud.ServiceClient, se
 	th.AssertEquals(t, rule.Description, description)
 	th.AssertEquals(t, "ingress", rule.Direction)
 	th.AssertEquals(t, "IPv4", rule.EtherType)
-	th.AssertEquals(t, fromPort, rule.PortRangeMin)
-	th.AssertEquals(t, toPort, rule.PortRangeMax)
+	th.AssertDeepEquals(t, ptr.To(fromPort), rule.PortRangeMin)
+	th.AssertDeepEquals(t, ptr.To(toPort), rule.PortRangeMax)
 	th.AssertEquals(t, string(rules.ProtocolTCP), rule.Protocol)
 
 	return rule, nil
