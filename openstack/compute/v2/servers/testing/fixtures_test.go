@@ -159,7 +159,8 @@ const ServerListBody = `
 			"OS-EXT-STS:power_state": 1,
 			"config_drive": "",
 			"metadata": {},
-			"locked": true
+			"locked": true,
+			"host_status": "UP"
 		},
 		{
 		"status": "ACTIVE",
@@ -299,7 +300,8 @@ const SingleServerBody = `
 		"OS-EXT-STS:power_state": 1,
 		"config_drive": "",
 		"metadata": {},
-		"locked": true
+		"locked": true,
+		"host_status": "UP"
 	}
 }
 `
@@ -634,6 +636,7 @@ var (
 		DiskConfig:         servers.Manual,
 		AvailabilityZone:   "nova",
 		Locked:             func() *bool { b := true; return &b }(),
+		HostStatus:         func() *string { s := "UP"; return &s }(),
 	}
 
 	ConsoleOutput = "abc"
