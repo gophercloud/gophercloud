@@ -476,6 +476,49 @@ type BulkDeleteResponse struct {
 	NumberNotFound int        `json:"Number Not Found"`
 }
 
+// BulkDeleteError represents an individual object error returned by a bulk
+// delete operation.
+type BulkDeleteError struct {
+	Object string
+	Status string
+}
+
+// Error implements the error interface for BulkDeleteError.
+func (e BulkDeleteError) Error() string {
+	return fmt.Sprintf("%s: %s", e.Object, e.Status)
+}
+
+// Error implements the error interface for BulkDeleteResponse.
+func (r BulkDeleteResponse) Error() string {
+	if len(r.Errors) == 0 {
+		return ""
+	}
+	errs := make([]string, 0, len(r.Errors))
+	for _, e := range r.Errors {
+		errs = append(errs, strings.Join(e, ": "))
+	}
+	return fmt.Sprintf("bulk delete errors (%s): %s", r.ResponseStatus, strings.Join(errs, "; "))
+}
+
+// ToErrors converts BulkDeleteResponse.Errors into a slice of error interfaces.
+func (r BulkDeleteResponse) ToErrors() []error {
+	if len(r.Errors) == 0 {
+		return nil
+	}
+	errs := make([]error, 0, len(r.Errors))
+	for _, e := range r.Errors {
+		switch len(e) {
+		case 0:
+			continue
+		case 1:
+			errs = append(errs, BulkDeleteError{Object: e[0]})
+		default:
+			errs = append(errs, BulkDeleteError{Object: e[0], Status: strings.Join(e[1:], ": ")})
+		}
+	}
+	return errs
+}
+
 // BulkDeleteResult represents the result of a bulk delete operation. To extract
 // the response object from the HTTP response, call its Extract method.
 type BulkDeleteResult struct {
