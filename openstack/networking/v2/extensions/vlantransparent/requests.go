@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/networks"
 )
 
@@ -17,19 +16,25 @@ type ListOptsExt struct {
 // ToNetworkListQuery adds the vlan_transparent option to the base network
 // list options.
 func (opts ListOptsExt) ToNetworkListQuery() (string, error) {
-	q, err := gophercloud.BuildQueryString(opts.ListOptsBuilder)
-	if err != nil {
-		return "", err
+	params := url.Values{}
+	if opts.ListOptsBuilder != nil {
+		query, err := opts.ListOptsBuilder.ToNetworkListQuery()
+		if err != nil {
+			return "", err
+		}
+		u, err := url.Parse(query)
+		if err != nil {
+			return "", err
+		}
+		params = u.Query()
 	}
-
-	params := q.Query()
 	if opts.VLANTransparent != nil {
 		v := strconv.FormatBool(*opts.VLANTransparent)
 		params.Add("vlan_transparent", v)
 	}
 
-	q = &url.URL{RawQuery: params.Encode()}
-	return q.String(), err
+	q := &url.URL{RawQuery: params.Encode()}
+	return q.String(), nil
 }
 
 // CreateOptsExt is the structure used when creating new vlan-transparent

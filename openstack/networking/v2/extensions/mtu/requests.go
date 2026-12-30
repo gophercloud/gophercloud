@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/networks"
 )
 
@@ -20,18 +19,24 @@ type ListOptsExt struct {
 // ToNetworkListQuery adds the router:external option to the base network
 // list options.
 func (opts ListOptsExt) ToNetworkListQuery() (string, error) {
-	q, err := gophercloud.BuildQueryString(opts.ListOptsBuilder)
-	if err != nil {
-		return "", err
+	params := url.Values{}
+	if opts.ListOptsBuilder != nil {
+		query, err := opts.ListOptsBuilder.ToNetworkListQuery()
+		if err != nil {
+			return "", err
+		}
+		u, err := url.Parse(query)
+		if err != nil {
+			return "", err
+		}
+		params = u.Query()
 	}
-
-	params := q.Query()
 	if opts.MTU > 0 {
 		params.Add("mtu", fmt.Sprintf("%d", opts.MTU))
 	}
 
-	q = &url.URL{RawQuery: params.Encode()}
-	return q.String(), err
+	q := &url.URL{RawQuery: params.Encode()}
+	return q.String(), nil
 }
 
 // CreateOptsExt adds an MTU option to the base Network CreateOpts.

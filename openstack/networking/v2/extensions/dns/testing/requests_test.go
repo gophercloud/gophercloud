@@ -405,3 +405,29 @@ func TestNetworkUpdate(t *testing.T) {
 
 	th.CheckDeepEquals(t, expected, actual)
 }
+
+func TestPortListOptsQuery(t *testing.T) {
+	listOpts := dns.PortListOptsExt{
+		ListOptsBuilder: ports.ListOpts{
+			NetworkID: "70c1db1f-b701-45bd-96e0-a313ee3430b3",
+			FixedIPs: []ports.FixedIPOpts{
+				{IPAddress: "172.24.4.2"},
+			},
+		},
+		DNSName: "test-port",
+	}
+
+	actual, err := listOpts.ToPortListQuery()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, "?dns_name=test-port&fixed_ips=ip_address%3D172.24.4.2&network_id=70c1db1f-b701-45bd-96e0-a313ee3430b3", actual)
+}
+
+func TestPortListOptsNilListOptsBuilder(t *testing.T) {
+	listOpts := dns.PortListOptsExt{
+		DNSName: "test-port",
+	}
+
+	actual, err := listOpts.ToPortListQuery()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, "?dns_name=test-port", actual)
+}
