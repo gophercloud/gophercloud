@@ -3,7 +3,6 @@ package dns
 import (
 	"net/url"
 
-	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/layer3/floatingips"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/networks"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/ports"
@@ -18,19 +17,25 @@ type PortListOptsExt struct {
 
 // ToPortListQuery adds the DNS options to the base port list options.
 func (opts PortListOptsExt) ToPortListQuery() (string, error) {
-	q, err := gophercloud.BuildQueryString(opts.ListOptsBuilder)
-	if err != nil {
-		return "", err
+	params := url.Values{}
+	if opts.ListOptsBuilder != nil {
+		query, err := opts.ListOptsBuilder.ToPortListQuery()
+		if err != nil {
+			return "", err
+		}
+		u, err := url.Parse(query)
+		if err != nil {
+			return "", err
+		}
+		params = u.Query()
 	}
-
-	params := q.Query()
 
 	if opts.DNSName != "" {
 		params.Add("dns_name", opts.DNSName)
 	}
 
-	q = &url.URL{RawQuery: params.Encode()}
-	return q.String(), err
+	q := &url.URL{RawQuery: params.Encode()}
+	return q.String(), nil
 }
 
 // PortCreateOptsExt adds port DNS options to the base ports.CreateOpts.

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	fake "github.com/gophercloud/gophercloud/v2/openstack/networking/v2/common"
+	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/mtu"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/extensions/vlantransparent"
 	"github.com/gophercloud/gophercloud/v2/openstack/networking/v2/networks"
 	th "github.com/gophercloud/gophercloud/v2/testhelper"
@@ -170,4 +171,50 @@ func TestUpdate(t *testing.T) {
 	th.AssertEquals(t, "26a7980765d0414dbc1fc1f88cdb7e6e", s.TenantID)
 	th.AssertFalse(t, s.Shared)
 	th.AssertFalse(t, s.VLANTransparent)
+}
+
+func TestListOptsQuery(t *testing.T) {
+	var iTrue = true
+
+	listOpts := vlantransparent.ListOptsExt{
+		ListOptsBuilder: networks.ListOpts{
+			ID: "db193ab3-96e3-4cb3-8fc5-05f4296d0324",
+		},
+		VLANTransparent: &iTrue,
+	}
+
+	actual, err := listOpts.ToNetworkListQuery()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, "?id=db193ab3-96e3-4cb3-8fc5-05f4296d0324&vlan_transparent=true", actual)
+}
+
+func TestListNestedExtensions(t *testing.T) {
+	var iTrue = true
+
+	listOpts := vlantransparent.ListOptsExt{
+		ListOptsBuilder: mtu.ListOptsExt{
+			ListOptsBuilder: networks.ListOpts{
+				ID:   "db193ab3-96e3-4cb3-8fc5-05f4296d0324",
+				Name: "private",
+			},
+			MTU: 1500,
+		},
+		VLANTransparent: &iTrue,
+	}
+
+	actual, err := listOpts.ToNetworkListQuery()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, "?id=db193ab3-96e3-4cb3-8fc5-05f4296d0324&mtu=1500&name=private&vlan_transparent=true", actual)
+}
+
+func TestListNilListOptsBuilder(t *testing.T) {
+	var iTrue = true
+
+	listOpts := vlantransparent.ListOptsExt{
+		VLANTransparent: &iTrue,
+	}
+
+	actual, err := listOpts.ToNetworkListQuery()
+	th.AssertNoErr(t, err)
+	th.AssertEquals(t, "?vlan_transparent=true", actual)
 }
